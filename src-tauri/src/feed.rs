@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
 pub struct Feed {
+    /// stays the same when the name or URL changes
+    pub id: String,
     pub name: String,
     #[serde(rename = "type")]
     pub kind: Kind,
@@ -131,7 +133,7 @@ fn publishers(xml: &[u8]) -> Result<HashMap<String, Publisher>, String> {
         .collect())
 }
 
-fn is_web_url(url: &str) -> bool {
+pub(crate) fn is_web_url(url: &str) -> bool {
     Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
 }
 
@@ -203,6 +205,7 @@ mod tests {
 
     fn feed(kind: Kind, host: Option<&str>) -> Feed {
         Feed {
+            id: "example".into(),
             name: "Example".into(),
             kind,
             url: "https://example.com/rss".into(),

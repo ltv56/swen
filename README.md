@@ -2,7 +2,7 @@
 
 A Windows desktop app for a daily news digest from RSS.
 
-The app lists the newest stories from the feeds in [`feeds.json`](feeds.json). It does not summarize or save them yet.
+The app lists the newest stories from the feeds in [`feeds.json`](feeds.json). Stories are saved, so they show as soon as the app opens while the feeds update. Click a source name to open the article in your browser. It does not summarize stories yet.
 
 The feed list is built into the app, so rebuild after editing it.
 
@@ -13,6 +13,8 @@ Needs Rust (MSVC toolchain), the Visual Studio C++ build tools, WebView2 and the
 ```sh
 cargo tauri dev
 ```
+
+See [testing](docs/testing.md) for the checks.
 
 ## License
 
