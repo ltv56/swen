@@ -33,21 +33,42 @@ function storyItem(story) {
   return item;
 }
 
-function statusText({ stories, failed }) {
-  const problem = failed.length ? `Could not load: ${failed.join(', ')}.` : '';
-  if (stories.length) return problem;
-  return problem || 'No stories yet.';
+const { invoke } = window.__TAURI__.core;
+const refreshButton = document.getElementById('refresh');
+const list = document.getElementById('stories');
+
+function showStories(stories) {
+  list.replaceChildren(...stories.map(storyItem));
 }
 
-async function loadNews() {
+function showStatus(message) {
+  statusNote.textContent = message;
+  statusNote.hidden = !message;
+}
+
+async function refresh() {
+  refreshButton.disabled = true;
+  showStatus(list.children.length ? 'Updating…' : 'Loading…');
   try {
-    const news = await window.__TAURI__.core.invoke('get_news');
-    document.getElementById('stories').replaceChildren(...news.stories.map(storyItem));
-    statusNote.textContent = statusText(news);
+    const { stories, failed } = await invoke('refresh');
+    showStories(stories);
+    if (failed.length) showStatus(`Could not update: ${failed.join(', ')}.`);
+    else showStatus(stories.length ? '' : 'No stories yet.');
   } catch (error) {
-    statusNote.textContent = `Could not load the news: ${error}`;
+    showStatus(`Could not update: ${error}`);
   }
-  statusNote.hidden = !statusNote.textContent;
+  refreshButton.disabled = false;
 }
 
-loadNews();
+async function start() {
+  try {
+    showStories(await invoke('saved_stories'));
+  } catch (error) {
+    // refresh() reports its own errors
+    console.error(error);
+  }
+  await refresh();
+}
+
+refreshButton.addEventListener('click', refresh);
+start();

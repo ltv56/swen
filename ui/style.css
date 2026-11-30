@@ -42,6 +42,21 @@ body {
 
 .date { margin-left: auto; }
 
+.button {
+  padding: 3px 12px;
+  background: var(--panel);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .note {
   padding: 24px 20px;
   text-align: center;

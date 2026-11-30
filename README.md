@@ -2,7 +2,7 @@
 
 A Windows desktop app for a daily news digest from RSS.
 
-Work in progress: the app lists the newest stories from the feeds in [`feeds.json`](feeds.json). It does not summarize or save them yet.
+Work in progress: the app lists the newest stories from the feeds in [`feeds.json`](feeds.json). Stories are saved, so they show as soon as the app opens while the feeds update. It does not summarize them yet.
 
 The feed list is built into the app, so rebuild after editing it.
 
