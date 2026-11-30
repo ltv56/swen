@@ -73,6 +73,8 @@ async function refresh() {
 }
 
 async function start() {
+  // no second update while the first one is on its way
+  refreshButton.disabled = true;
   try {
     showStories(await invoke('saved_stories'));
   } catch (error) {
