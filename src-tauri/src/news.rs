@@ -1,12 +1,14 @@
-use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
+use tauri::State;
 
+use crate::db::Store;
 use crate::feed::{self, Feed, Story};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_BODY_BYTES: usize = 10 * 1024 * 1024;
 
 #[derive(Serialize)]
 pub struct News {
@@ -16,7 +18,7 @@ pub struct News {
     failed: Vec<String>,
 }
 
-const MAX_BODY_BYTES: usize = 10 * 1024 * 1024;
+type FeedResult = (Feed, Result<Vec<Story>, String>);
 
 fn configured_feeds() -> Result<Vec<Feed>, String> {
     serde_json::from_str(include_str!("../../feeds.json")).map_err(|e| e.to_string())
@@ -30,9 +32,24 @@ fn append(body: &mut Vec<u8>, chunk: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+fn lock(store: &Mutex<Store>) -> Result<MutexGuard<'_, Store>, String> {
+    store.lock().map_err(|e| e.to_string())
+}
+
+/// What is already saved. Does not touch the network.
 #[tauri::command]
-pub async fn get_news() -> Result<News, String> {
-    let feeds = configured_feeds()?;
+pub fn saved_stories(store: State<'_, Mutex<Store>>) -> Result<Vec<Story>, String> {
+    lock(&store)?.stories()
+}
+
+/// Loads every feed, saves the results and returns all saved stories.
+#[tauri::command]
+pub async fn refresh(store: State<'_, Mutex<Store>>) -> Result<News, String> {
+    let results = fetch_all(configured_feeds()?).await?;
+    save(&mut *lock(&store)?, results)
+}
+
+async fn fetch_all(feeds: Vec<Feed>) -> Result<Vec<FeedResult>, String> {
     let client = reqwest::Client::builder()
         .user_agent(concat!("swen/", env!("CARGO_PKG_VERSION")))
         .timeout(TIMEOUT)
@@ -43,18 +60,18 @@ pub async fn get_news() -> Result<News, String> {
         .into_iter()
         .map(|feed| {
             let client = client.clone();
-            let name = feed.name.clone();
-            let task = tauri::async_runtime::spawn(async move { fetch(&client, &feed).await });
-            (name, task)
+            tauri::async_runtime::spawn(async move {
+                let result = fetch(&client, &feed).await;
+                (feed, result)
+            })
         })
         .collect();
 
     let mut results = Vec::new();
-    for (name, task) in tasks {
-        let result = task.await.map_err(|e| e.to_string()).and_then(|r| r);
-        results.push((name, result));
+    for task in tasks {
+        results.push(task.await.map_err(|e| e.to_string())?);
     }
-    Ok(combine(results))
+    Ok(results)
 }
 
 async fn fetch(client: &reqwest::Client, feed: &Feed) -> Result<Vec<Story>, String> {
@@ -75,77 +92,73 @@ async fn fetch(client: &reqwest::Client, feed: &Feed) -> Result<Vec<Story>, Stri
     feed::parse(feed, &body, now)
 }
 
-/// One broken feed must not hide the others.
-fn combine(results: Vec<(String, Result<Vec<Story>, String>)>) -> News {
-    let mut news = News {
-        stories: Vec::new(),
-        failed: Vec::new(),
-    };
-    for (name, result) in results {
+/// A feed that failed keeps its saved stories.
+fn save(store: &mut Store, results: Vec<FeedResult>) -> Result<News, String> {
+    let ids: Vec<_> = results.iter().map(|(feed, _)| feed.id.as_str()).collect();
+    store.keep_only(&ids)?;
+    let mut failed = Vec::new();
+    for (feed, result) in results {
         match result {
-            Ok(stories) => news.stories.extend(stories),
+            Ok(stories) => store.save(&feed.id, &stories)?,
             Err(error) => {
-                eprintln!("{name}: {error}");
-                news.failed.push(name);
+                eprintln!("{}: {error}", feed.name);
+                failed.push(feed.name);
             }
         }
     }
-    // undated stories go last
-    news.stories.sort_by_key(|s| Reverse(s.published));
-    // two feeds can carry the same article; keep the first
-    let mut seen = HashSet::new();
-    news.stories.retain(|s| seen.insert(s.link.clone()));
-    news
+    Ok(News {
+        stories: store.stories()?,
+        failed,
+    })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use rusqlite::Connection;
 
-    fn story(title: &str, published: Option<i64>) -> Story {
-        Story {
-            title: title.into(),
-            link: format!("https://example.com/{published:?}"),
-            summary: String::new(),
-            source: "Example".into(),
-            published,
-        }
+    use super::*;
+    use crate::feed::Kind;
+
+    fn result(id: &str, stories: Result<&[&str], &str>) -> FeedResult {
+        let feed = Feed {
+            id: id.into(),
+            name: format!("name {id}"),
+            kind: Kind::Official,
+            url: String::new(),
+            host: None,
+        };
+        let stories = stories.map_err(String::from).map(|links| {
+            links
+                .iter()
+                .map(|link| Story {
+                    title: "t".into(),
+                    link: link.to_string(),
+                    summary: String::new(),
+                    source: id.into(),
+                    published: None,
+                })
+                .collect()
+        });
+        (feed, stories)
     }
 
     #[test]
-    fn keeps_good_feeds_and_sorts_newest_first() {
-        let news = combine(vec![
-            (
-                "a".into(),
-                Ok(vec![story("undated", None), story("old", Some(1))]),
-            ),
-            ("broken".into(), Err("timeout".into())),
-            ("b".into(), Ok(vec![story("new", Some(2))])),
-        ]);
-        let titles: Vec<_> = news.stories.iter().map(|s| s.title.as_str()).collect();
-        assert_eq!(titles, ["new", "old", "undated"]);
-        assert_eq!(news.failed, ["broken"]);
+    fn a_failed_feed_keeps_its_saved_stories() {
+        let mut store = Store::new(Connection::open_in_memory().unwrap()).unwrap();
+        save(&mut store, vec![result("a", Ok(&["old"]))]).unwrap();
+        let news = save(
+            &mut store,
+            vec![result("a", Err("timeout")), result("b", Ok(&["new"]))],
+        )
+        .unwrap();
+        let links: Vec<_> = news.stories.iter().map(|s| s.link.as_str()).collect();
+        assert_eq!(links, ["old", "new"]);
+        assert_eq!(news.failed, ["name a"]);
     }
 
     #[test]
     fn the_bundled_feed_list_is_valid() {
         assert!(!configured_feeds().unwrap().is_empty());
-    }
-
-    #[test]
-    fn shows_a_link_only_once() {
-        let news = combine(vec![
-            ("a".into(), Ok(vec![story("first", Some(2))])),
-            (
-                "b".into(),
-                Ok(vec![Story {
-                    link: "https://example.com/Some(2)".into(),
-                    ..story("again", Some(1))
-                }]),
-            ),
-        ]);
-        assert_eq!(news.stories.len(), 1);
-        assert_eq!(news.stories[0].title, "first");
     }
 
     #[test]
@@ -159,16 +172,11 @@ mod tests {
     #[test]
     #[ignore = "needs the network"]
     fn loads_the_configured_feeds() {
-        let news = tauri::async_runtime::block_on(get_news()).unwrap();
-        let mut counts = std::collections::BTreeMap::new();
-        for s in &news.stories {
-            *counts.entry(s.source.as_str()).or_insert(0) += 1;
-        }
+        let results =
+            tauri::async_runtime::block_on(fetch_all(configured_feeds().unwrap())).unwrap();
+        let mut store = Store::new(Connection::open_in_memory().unwrap()).unwrap();
+        let news = save(&mut store, results).unwrap();
         println!("{} stories, failed: {:?}", news.stories.len(), news.failed);
-        println!("{counts:?}");
-        for s in news.stories.iter().take(5) {
-            println!("{} | {} | {:.100}", s.source, s.title, s.summary);
-        }
         assert!(news.failed.is_empty());
     }
 }
