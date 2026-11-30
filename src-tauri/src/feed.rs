@@ -133,7 +133,7 @@ fn publishers(xml: &[u8]) -> Result<HashMap<String, Publisher>, String> {
         .collect())
 }
 
-fn is_web_url(url: &str) -> bool {
+pub(crate) fn is_web_url(url: &str) -> bool {
     Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
 }
 

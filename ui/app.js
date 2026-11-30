@@ -22,11 +22,23 @@ function element(tag, text, className = '') {
   return node;
 }
 
+async function openLink(link) {
+  try {
+    await invoke('open_link', { link });
+  } catch (error) {
+    showStatus(`Could not open the link: ${error}`);
+  }
+}
+
 function storyItem(story) {
   const body = document.createElement('div');
   body.append(element('h2', story.title));
   if (story.summary) body.append(element('p', story.summary));
-  body.append(element('span', story.source, 'source'));
+  const source = element('button', story.source, 'source');
+  source.type = 'button';
+  source.title = story.link;
+  source.addEventListener('click', () => openLink(story.link));
+  body.append(source);
 
   const item = element('li', '', 'story');
   item.append(body);
