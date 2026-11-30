@@ -5,6 +5,7 @@
   "identifier": "io.github.ltv56.swen",
   "build": { "frontendDist": "../ui" },
   "app": {
+    "withGlobalTauri": true,
     "windows": [{ "title": "swen", "width": 1000, "height": 760 }],
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self'"
