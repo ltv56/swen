@@ -1,0 +1,7 @@
+src-tauri/target/
+src-tauri/gen/
+
+# local
+notes/
+.env
+.claude/settings.local.json
