@@ -92,13 +92,15 @@ async fn fetch(client: &reqwest::Client, feed: &Feed) -> Result<Vec<Story>, Stri
     feed::parse(feed, &body, now)
 }
 
-/// A feed that failed keeps its saved stories.
+/// A feed that failed or came back empty keeps its saved stories.
 fn save(store: &mut Store, results: Vec<FeedResult>) -> Result<News, String> {
     let ids: Vec<_> = results.iter().map(|(feed, _)| feed.id.as_str()).collect();
     store.keep_only(&ids)?;
     let mut failed = Vec::new();
     for (feed, result) in results {
         match result {
+            // some servers answer with an empty feed now and then
+            Ok(stories) if stories.is_empty() => {}
             Ok(stories) => store.save(&feed.id, &stories)?,
             Err(error) => {
                 eprintln!("{}: {error}", feed.name);
@@ -157,8 +159,20 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_answer_keeps_the_saved_stories() {
+        let mut store = Store::new(Connection::open_in_memory().unwrap()).unwrap();
+        save(&mut store, vec![result("a", Ok(&["old"]))]).unwrap();
+        let news = save(&mut store, vec![result("a", Ok(&[]))]).unwrap();
+        assert_eq!(news.stories.len(), 1);
+    }
+
+    #[test]
     fn the_bundled_feed_list_is_valid() {
-        assert!(!configured_feeds().unwrap().is_empty());
+        let feeds = configured_feeds().unwrap();
+        assert!(!feeds.is_empty());
+        // stories are saved under the id
+        let ids: std::collections::HashSet<_> = feeds.iter().map(|f| &f.id).collect();
+        assert_eq!(ids.len(), feeds.len());
     }
 
     #[test]
