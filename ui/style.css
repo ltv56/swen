@@ -1,0 +1,48 @@
+:root {
+  --bg: #f6f8f9;
+  --panel: #fff;
+  --ink: #15202a;
+  --ink-2: #52616e;
+  --rule: #dde3e8;
+  --accent: #0f6e78;
+}
+
+* { box-sizing: border-box; margin: 0; }
+
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font: 14px/1.55 Inter, system-ui, sans-serif;
+}
+
+.bar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 10px 20px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink-2);
+}
+
+.logo {
+  font: 700 20px "Space Grotesk", Inter, sans-serif;
+  color: var(--ink);
+}
+
+.tab {
+  padding: 3px 4px;
+  color: var(--accent);
+  border-bottom: 2px solid var(--accent);
+  font-weight: 600;
+}
+
+.date { margin-left: auto; }
+
+.empty {
+  padding: 64px 20px;
+  text-align: center;
+  color: var(--ink-2);
+}
