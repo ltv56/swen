@@ -1,4 +1,5 @@
 use std::cmp::Reverse;
+use std::collections::HashSet;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
@@ -15,10 +16,23 @@ pub struct News {
     failed: Vec<String>,
 }
 
+const MAX_BODY_BYTES: usize = 10 * 1024 * 1024;
+
+fn configured_feeds() -> Result<Vec<Feed>, String> {
+    serde_json::from_str(include_str!("../../feeds.json")).map_err(|e| e.to_string())
+}
+
+fn append(body: &mut Vec<u8>, chunk: &[u8]) -> Result<(), String> {
+    if body.len() + chunk.len() > MAX_BODY_BYTES {
+        return Err("feed is too large".into());
+    }
+    body.extend_from_slice(chunk);
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn get_news() -> Result<News, String> {
-    let feeds: Vec<Feed> =
-        serde_json::from_str(include_str!("../../feeds.json")).map_err(|e| e.to_string())?;
+    let feeds = configured_feeds()?;
     let client = reqwest::Client::builder()
         .user_agent(concat!("swen/", env!("CARGO_PKG_VERSION")))
         .timeout(TIMEOUT)
@@ -44,13 +58,16 @@ pub async fn get_news() -> Result<News, String> {
 }
 
 async fn fetch(client: &reqwest::Client, feed: &Feed) -> Result<Vec<Story>, String> {
-    let response = client
+    let mut response = client
         .get(&feed.url)
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
         .map_err(|e| e.to_string())?;
-    let body = response.bytes().await.map_err(|e| e.to_string())?;
+    let mut body = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
+        append(&mut body, &chunk)?;
+    }
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|e| e.to_string())?
@@ -75,6 +92,9 @@ fn combine(results: Vec<(String, Result<Vec<Story>, String>)>) -> News {
     }
     // undated stories go last
     news.stories.sort_by_key(|s| Reverse(s.published));
+    // two feeds can carry the same article; keep the first
+    let mut seen = HashSet::new();
+    news.stories.retain(|s| seen.insert(s.link.clone()));
     news
 }
 
@@ -85,7 +105,7 @@ mod tests {
     fn story(title: &str, published: Option<i64>) -> Story {
         Story {
             title: title.into(),
-            link: "https://example.com".into(),
+            link: format!("https://example.com/{published:?}"),
             summary: String::new(),
             source: "Example".into(),
             published,
@@ -105,6 +125,34 @@ mod tests {
         let titles: Vec<_> = news.stories.iter().map(|s| s.title.as_str()).collect();
         assert_eq!(titles, ["new", "old", "undated"]);
         assert_eq!(news.failed, ["broken"]);
+    }
+
+    #[test]
+    fn the_bundled_feed_list_is_valid() {
+        assert!(!configured_feeds().unwrap().is_empty());
+    }
+
+    #[test]
+    fn shows_a_link_only_once() {
+        let news = combine(vec![
+            ("a".into(), Ok(vec![story("first", Some(2))])),
+            (
+                "b".into(),
+                Ok(vec![Story {
+                    link: "https://example.com/Some(2)".into(),
+                    ..story("again", Some(1))
+                }]),
+            ),
+        ]);
+        assert_eq!(news.stories.len(), 1);
+        assert_eq!(news.stories[0].title, "first");
+    }
+
+    #[test]
+    fn stops_reading_an_oversized_feed() {
+        let mut body = vec![0; MAX_BODY_BYTES - 1];
+        assert!(append(&mut body, &[0]).is_ok());
+        assert!(append(&mut body, &[0]).is_err());
     }
 
     /// Hits the real feeds: `cargo test -- --ignored --nocapture`

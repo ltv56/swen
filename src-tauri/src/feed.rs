@@ -1,3 +1,4 @@
+use std::cmp::Reverse;
 use std::collections::HashMap;
 
 use reqwest::Url;
@@ -77,6 +78,7 @@ pub fn parse(feed: &Feed, xml: &[u8], now: i64) -> Result<Vec<Story>, String> {
         } else if let Some(html) = entry
             .summary
             .map(|s| s.content)
+            .filter(|s| !s.trim().is_empty())
             .or_else(|| entry.content.and_then(|c| c.body))
         {
             summary = plain_text(&html).chars().take(MAX_SUMMARY_CHARS).collect();
@@ -97,7 +99,11 @@ pub fn parse(feed: &Feed, xml: &[u8], now: i64) -> Result<Vec<Story>, String> {
         })
     });
 
-    Ok(stories.take(MAX_ITEMS).collect())
+    let mut stories: Vec<_> = stories.collect();
+    // not every feed lists the newest first
+    stories.sort_by_key(|s| Reverse(s.published));
+    stories.truncate(MAX_ITEMS);
+    Ok(stories)
 }
 
 struct Publisher {
@@ -321,6 +327,36 @@ mod tests {
             .map(|i| item("A", &format!("https://example.com/{i}"), ""))
             .collect();
         assert_eq!(rss(&items).len(), 30);
+    }
+
+    #[test]
+    fn keeps_the_newest_items_when_a_feed_is_not_sorted() {
+        let old = "<pubDate>Sun, 29 Nov 2026 10:00:00 GMT</pubDate>";
+        let mut items: String = (0..30)
+            .map(|i| item("old", &format!("https://example.com/{i}"), old))
+            .collect();
+        items.push_str(&item(
+            "new",
+            "https://example.com/new",
+            "<pubDate>Mon, 30 Nov 2026 10:00:00 GMT</pubDate>",
+        ));
+        assert_eq!(rss(&items)[0].title, "new");
+    }
+
+    #[test]
+    fn empty_description_falls_back_to_content() {
+        let stories = rss(&item(
+            "A",
+            "https://example.com/a",
+            "<description></description><content:encoded><![CDATA[<p>Body</p>]]></content:encoded>",
+        ));
+        assert_eq!(stories[0].summary, "Body");
+    }
+
+    #[test]
+    fn a_lone_less_than_sign_is_text() {
+        let stories = rss(&item("a &amp;lt;é b", "https://example.com/a", ""));
+        assert_eq!(stories[0].title, "a <é b");
     }
 
     #[test]
