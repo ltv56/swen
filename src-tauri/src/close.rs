@@ -1,6 +1,6 @@
 use std::sync::Mutex;
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State, Window, WindowEvent};
 
 use crate::db::Store;
@@ -10,7 +10,7 @@ use crate::tray;
 const SETTING: &str = "on_close";
 
 /// What closing the window does, once the user has chosen.
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Action {
     Tray,
@@ -33,6 +33,10 @@ fn remembered(store: &Store) -> Result<Option<Action>, String> {
         Some("quit") => Some(Action::Quit),
         _ => None,
     })
+}
+
+fn remember(store: &mut Store, choice: Option<Action>) -> Result<(), String> {
+    store.set_setting(SETTING, choice.map_or("ask", Action::name))
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
@@ -78,15 +82,33 @@ fn run(app: &AppHandle, action: Action) {
 
 /// The answer to the question asked on close.
 #[tauri::command]
-pub fn close_app(app: AppHandle, store: State<'_, Mutex<Store>>, action: Action, remember: bool) {
-    if remember {
-        let saved = lock(&store).and_then(|mut store| store.set_setting(SETTING, action.name()));
+pub fn close_app(
+    app: AppHandle,
+    store: State<'_, Mutex<Store>>,
+    action: Action,
+    remember_it: bool,
+) {
+    if remember_it {
+        let saved = lock(&store).and_then(|mut store| remember(&mut store, Some(action)));
         // still do what was asked; the question just comes back next time
         if let Err(error) = saved {
             eprintln!("could not save the close setting: {error}");
         }
     }
     run(&app, action);
+}
+
+#[tauri::command]
+pub fn close_choice(store: State<'_, Mutex<Store>>) -> Result<Option<Action>, String> {
+    remembered(&*lock(&store)?)
+}
+
+#[tauri::command]
+pub fn set_close_choice(
+    store: State<'_, Mutex<Store>>,
+    choice: Option<Action>,
+) -> Result<(), String> {
+    remember(&mut *lock(&store)?, choice)
 }
 
 #[cfg(test)]
@@ -99,9 +121,10 @@ mod tests {
     fn asks_until_a_known_choice_is_saved() {
         let mut store = Store::new(Connection::open_in_memory().unwrap()).unwrap();
         assert_eq!(remembered(&store).unwrap(), None);
-        for action in [Action::Tray, Action::Quit] {
-            store.set_setting(SETTING, action.name()).unwrap();
-            assert_eq!(remembered(&store).unwrap(), Some(action));
+        // `None` is picking "Ask every time" again
+        for choice in [Some(Action::Tray), Some(Action::Quit), None] {
+            remember(&mut store, choice).unwrap();
+            assert_eq!(remembered(&store).unwrap(), choice);
         }
         store.set_setting(SETTING, "something else").unwrap();
         assert_eq!(remembered(&store).unwrap(), None);

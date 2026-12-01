@@ -35,8 +35,7 @@ The key is listed in Windows Credential Manager under `io.github.ltv56.swen`. Re
 6. Save a wrong key and press Refresh: a red warning leads to Settings and the old digest stays.
 7. Minimize the app and start it again: no second window, the first one comes back.
 8. Close the window: swen asks, and Escape cancels. "Keep running" hides it to the tray, where a left click opens it and the right-click menu has "Open swen" and "Quit". With "Remember my choice" ticked it does not ask again, also after a restart.
-
-To be asked again, delete the database below.
+9. Settings shows the saved choice under "When I close the window". Pick each of the three and close the window to see it apply.
 
 An installed swen that is running also blocks a build from source, so quit it first.
 
