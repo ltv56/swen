@@ -33,5 +33,8 @@ The key is listed in Windows Credential Manager under `io.github.ltv56.swen`. Re
 
 5. With a key: the digest appears after the feeds update. Restart: it shows at once and no new one is written. Refresh writes a new one.
 6. Save a wrong key and press Refresh: a red warning leads to Settings and the old digest stays.
+7. Minimize the app and start it again: no second window, the first one comes back.
+
+An installed swen that is running also blocks a build from source, so quit it first.
 
 Stories and the digest are saved in `%APPDATA%\io.github.ltv56.swen\stories.db`. Delete it to start empty.
