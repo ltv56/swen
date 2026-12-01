@@ -223,3 +223,20 @@ body {
 }
 
 .source:hover { text-decoration: underline; }
+
+.ask {
+  /* the reset above removes the centering */
+  margin: auto;
+  width: min(340px, calc(100% - 32px));
+  padding: 16px;
+  border: 0;
+  border-radius: 10px;
+  color: var(--ink);
+}
+
+.ask[open] { display: grid; gap: 10px; }
+.ask::backdrop { background: #15202a66; }
+.ask h2 { font-size: 15px; }
+.ask p { color: var(--ink-2); }
+.ask input { accent-color: var(--accent); }
+.actions { display: flex; justify-content: flex-end; gap: 8px; }
