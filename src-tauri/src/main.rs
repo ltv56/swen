@@ -8,6 +8,7 @@ mod feed;
 mod key;
 mod news;
 mod open;
+mod startup;
 mod tray;
 
 use std::sync::Mutex;
@@ -21,11 +22,26 @@ fn main() {
             tray::show_window(app)
         }))
         .plugin(tauri_plugin_opener::init())
+        .plugin(
+            tauri_plugin_autostart::Builder::new()
+                .arg(startup::AUTOSTART_FLAG)
+                .build(),
+        )
         .setup(|app| {
             key::init();
             let path = app.path().app_data_dir()?.join("stories.db");
-            app.manage(Mutex::new(db::Store::open(&path)?));
+            let store = db::Store::open(&path)?;
+            let args: Vec<_> = std::env::args().collect();
+            let hidden = startup::starts_hidden(&args, &store).unwrap_or_else(|error| {
+                eprintln!("could not read the startup setting: {error}");
+                false
+            });
+            app.manage(Mutex::new(store));
             tray::add(app)?;
+            // the window is created hidden, so it does not flash at startup
+            if !hidden {
+                tray::show_window(app.handle());
+            }
             Ok(())
         })
         .on_window_event(close::on_window_event)
@@ -39,7 +55,10 @@ fn main() {
             open::open_link,
             close::close_app,
             close::close_choice,
-            close::set_close_choice
+            close::set_close_choice,
+            startup::startup,
+            startup::set_start_with_windows,
+            startup::set_start_hidden
         ])
         .run(tauri::generate_context!())
         .expect("failed to start swen");

@@ -4,7 +4,7 @@ A Windows desktop app for a daily news digest from RSS.
 
 Work in progress: the app reads the feeds in [`feeds.json`](feeds.json) and writes a digest of about 10 top stories, one entry per event, with a short English summary and its sources. Click a source name to open the article in your browser. The digest is written the first time you open the app each day, and again when you press Refresh. Without an API key the app lists the newest stories as they come.
 
-Closing the window asks whether swen should keep running in the system tray or quit, and can remember the answer. Change that in Settings. In the tray, click the icon to open the window, or right-click it to quit.
+Closing the window asks whether swen should keep running in the system tray or quit, and can remember the answer. Change that in Settings, where you can also have swen start with Windows, hidden in the tray if you like. In the tray, click the icon to open the window, or right-click it to quit.
 
 The digest needs a [DeepSeek](https://platform.deepseek.com/) API key: open Settings with the gear icon and save it. The key is kept in Windows Credential Manager. Each digest is a paid request, which sends the headlines, publishers and opening text of the stories of the last 36 hours to DeepSeek. Summaries are written by a model and can be wrong, so check the sources.
 

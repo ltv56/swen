@@ -16,7 +16,47 @@
     input.value = '';
     errorNote.hidden = true;
     // the question on close may have changed it
-    if (settings) showCloseChoice();
+    if (settings) {
+      showCloseChoice();
+      showStartup();
+    }
+  }
+
+  async function showStartup() {
+    const note = byId('startup-error');
+    const start = byId('start-with-windows');
+    const hidden = byId('start-hidden');
+    note.hidden = true;
+    try {
+      const saved = await invoke('startup');
+      start.checked = saved.enabled;
+      start.disabled = false;
+      hidden.checked = saved.hidden;
+      // means nothing while swen does not start with Windows
+      hidden.disabled = !saved.enabled;
+    } catch (error) {
+      note.textContent = `Could not read the startup settings: ${error}`;
+      note.hidden = false;
+    }
+  }
+
+  async function saveStartup({ target }) {
+    let failure = '';
+    try {
+      if (target.id === 'start-with-windows') {
+        await invoke('set_start_with_windows', { enabled: target.checked });
+      } else {
+        await invoke('set_start_hidden', { hidden: target.checked });
+      }
+    } catch (error) {
+      failure = `Could not save this setting: ${error}`;
+    }
+    // shows what is really saved
+    await showStartup();
+    if (failure) {
+      byId('startup-error').textContent = failure;
+      byId('startup-error').hidden = false;
+    }
   }
 
   async function showCloseChoice() {
@@ -90,5 +130,6 @@
   byId('fix-key').addEventListener('click', () => show('settings'));
   byId('key-form').addEventListener('submit', save);
   byId('close-choice').addEventListener('change', saveCloseChoice);
+  byId('startup').addEventListener('change', saveStartup);
   check();
 })();

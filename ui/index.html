@@ -46,6 +46,12 @@
       <label><input type="radio" name="close" value="quit"> Quit swen</label>
     </fieldset>
     <p class="error" id="close-error" role="alert" hidden></p>
+    <fieldset id="startup">
+      <legend>Startup</legend>
+      <label><input type="checkbox" id="start-with-windows" disabled> Start swen when Windows starts</label>
+      <label class="indent"><input type="checkbox" id="start-hidden" disabled> Start hidden in the tray</label>
+    </fieldset>
+    <p class="error" id="startup-error" role="alert" hidden></p>
   </main>
   <dialog class="ask" id="close-dialog" aria-labelledby="close-title">
     <h2 id="close-title">Keep swen running?</h2>

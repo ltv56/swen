@@ -36,6 +36,7 @@ The key is listed in Windows Credential Manager under `io.github.ltv56.swen`. Re
 7. Minimize the app and start it again: no second window, the first one comes back.
 8. Close the window: swen asks, and Escape cancels. "Keep running" hides it to the tray, where a left click opens it and the right-click menu has "Open swen" and "Quit". With "Remember my choice" ticked it does not ask again, also after a restart.
 9. Settings shows the saved choice under "When I close the window". Pick each of the three and close the window to see it apply.
+10. Tick "Start swen when Windows starts" and sign in again: only the tray icon appears. Untick "Start hidden in the tray": the window opens too. Starting swen yourself always shows it. A build from source registers its own path, so untick it when done (it is the `swen` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
 
 An installed swen that is running also blocks a build from source, so quit it first.
 
