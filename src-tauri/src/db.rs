@@ -1,8 +1,9 @@
 use std::collections::HashSet;
 use std::path::Path;
 
-use rusqlite::{params, params_from_iter, Connection};
+use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 
+use crate::digest::Digest;
 use crate::feed::Story;
 
 /// Stories of the last successful load of each feed.
@@ -27,6 +28,10 @@ impl Store {
                     source TEXT NOT NULL,
                     published INTEGER,
                     PRIMARY KEY (feed, link)
+                );
+                CREATE TABLE IF NOT EXISTS digest (
+                    id INTEGER PRIMARY KEY CHECK (id = 1),
+                    json TEXT NOT NULL
                 )",
             )
             .map_err(text)?;
@@ -59,6 +64,24 @@ impl Store {
             )
             .map_err(text)?;
         Ok(())
+    }
+
+    pub fn save_digest(&mut self, digest: &Digest) -> Result<(), String> {
+        let json = serde_json::to_string(digest).map_err(|e| e.to_string())?;
+        self.0
+            .execute("INSERT OR REPLACE INTO digest VALUES (1, ?1)", [json])
+            .map_err(text)?;
+        Ok(())
+    }
+
+    /// The latest one. One that cannot be read counts as none, so a new one gets made.
+    pub fn digest(&self) -> Result<Option<Digest>, String> {
+        let json: Option<String> = self
+            .0
+            .query_row("SELECT json FROM digest", [], |row| row.get(0))
+            .optional()
+            .map_err(text)?;
+        Ok(json.and_then(|json| serde_json::from_str(&json).ok()))
     }
 
     /// Newest first, undated last, each link once.
@@ -154,6 +177,20 @@ mod tests {
         store.save("gone", &[story("g", Some(2))]).unwrap();
         store.keep_only(&["kept"]).unwrap();
         assert_eq!(links(&store), ["k"]);
+    }
+
+    #[test]
+    fn keeps_only_the_latest_digest() {
+        let mut store = store();
+        assert_eq!(store.digest().unwrap(), None);
+        for created in [1, 2] {
+            let digest = Digest {
+                created,
+                cards: Vec::new(),
+            };
+            store.save_digest(&digest).unwrap();
+        }
+        assert_eq!(store.digest().unwrap().unwrap().created, 2);
     }
 
     #[test]

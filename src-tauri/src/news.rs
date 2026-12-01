@@ -32,7 +32,7 @@ fn append(body: &mut Vec<u8>, chunk: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
-fn lock(store: &Mutex<Store>) -> Result<MutexGuard<'_, Store>, String> {
+pub(crate) fn lock(store: &Mutex<Store>) -> Result<MutexGuard<'_, Store>, String> {
     store.lock().map_err(|e| e.to_string())
 }
 
@@ -85,11 +85,22 @@ async fn fetch(client: &reqwest::Client, feed: &Feed) -> Result<Vec<Story>, Stri
     while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
         append(&mut body, &chunk)?;
     }
-    let now = SystemTime::now()
+    feed::parse(feed, &body, unix_now()?)
+}
+
+pub(crate) fn unix_now() -> Result<i64, String> {
+    let elapsed = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map_err(|e| e.to_string())?
-        .as_secs() as i64;
-    feed::parse(feed, &body, now)
+        .map_err(|e| e.to_string())?;
+    Ok(elapsed.as_secs() as i64)
+}
+
+/// The configured feeds, loaded into an empty store.
+#[cfg(test)]
+pub(crate) async fn load_all() -> Result<Vec<Story>, String> {
+    let results = fetch_all(configured_feeds()?).await?;
+    let mut store = Store::new(rusqlite::Connection::open_in_memory().map_err(|e| e.to_string())?)?;
+    Ok(save(&mut store, results)?.stories)
 }
 
 /// A feed that failed or came back empty keeps its saved stories.
