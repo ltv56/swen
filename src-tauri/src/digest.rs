@@ -194,6 +194,11 @@ struct Entry {
     status: Value,
 }
 
+fn status(value: &Value) -> Option<Status> {
+    let word = value.as_str()?.trim().to_lowercase();
+    serde_json::from_value(word.into()).ok()
+}
+
 /// `stories` are the ones sent, numbered from 1.
 fn cards(reply: &str, stories: &[Story]) -> Result<Vec<Card>, String> {
     let reply: Reply = serde_json::from_str(reply)
@@ -224,7 +229,7 @@ fn cards(reply: &str, stories: &[Story]) -> Result<Vec<Card>, String> {
                 title: title.into(),
                 summary: summary.into(),
                 sources,
-                status: serde_json::from_value(entry.status).ok(),
+                status: status(&entry.status),
             })
         })
         .take(MAX_CARDS)
@@ -335,6 +340,16 @@ mod tests {
             story["status"] = json!(word);
             assert_eq!(read(vec![story]).unwrap()[0].status, Some(status));
         }
+    }
+
+    #[test]
+    fn the_case_and_spaces_of_a_status_do_not_matter() {
+        let mut story = entry("T", &[1]);
+        story["status"] = json!(" Unverified ");
+        assert_eq!(
+            read(vec![story]).unwrap()[0].status,
+            Some(Status::Unverified)
+        );
     }
 
     #[test]
