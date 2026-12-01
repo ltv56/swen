@@ -2,9 +2,9 @@
 
 A Windows desktop app for a daily news digest from RSS.
 
-Work in progress: the app lists the newest stories from the feeds in [`feeds.json`](feeds.json). Stories are saved, so they show as soon as the app opens while the feeds update. Click a source name to open the article in your browser. It does not summarize stories yet.
+Work in progress: the app reads the feeds in [`feeds.json`](feeds.json) and writes a digest of about 10 top stories, one entry per event, with a short English summary and its sources. Click a source name to open the article in your browser. The digest is written the first time you open the app each day, and again when you press Refresh. Without an API key the app lists the newest stories as they come.
 
-The gear icon opens Settings, where you can save a DeepSeek API key for the coming daily digest. The key is kept in Windows Credential Manager.
+The digest needs a [DeepSeek](https://platform.deepseek.com/) API key: open Settings with the gear icon and save it. The key is kept in Windows Credential Manager. Each digest is a paid request, which sends the headlines, publishers and opening text of the stories of the last 36 hours to DeepSeek. Summaries are written by a model and can be wrong, so check the sources.
 
 The feed list is built into the app, so rebuild after editing it.
 

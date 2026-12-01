@@ -30,15 +30,22 @@ async function openLink(link) {
   }
 }
 
-function storyItem(story) {
+function sourceButton(name, link) {
+  const button = element('button', name, 'source');
+  button.type = 'button';
+  button.title = link;
+  button.addEventListener('click', () => openLink(link));
+  return button;
+}
+
+// a raw story and a digest card look the same
+function storyItem({ title, summary, sources }) {
   const body = document.createElement('div');
-  body.append(element('h2', story.title));
-  if (story.summary) body.append(element('p', story.summary));
-  const source = element('button', story.source, 'source');
-  source.type = 'button';
-  source.title = story.link;
-  source.addEventListener('click', () => openLink(story.link));
-  body.append(source);
+  body.append(element('h2', title));
+  if (summary) body.append(element('p', summary));
+  const links = element('div', '', 'sources');
+  links.append(...sources.map(({ name, link }) => sourceButton(name, link)));
+  body.append(links);
 
   const item = element('li', '', 'story');
   item.append(body);
@@ -48,41 +55,110 @@ function storyItem(story) {
 const { invoke } = window.__TAURI__.core;
 const refreshButton = document.getElementById('refresh');
 const list = document.getElementById('stories');
+// replaces the raw stories once there is one
+let digest = null;
+let feedNote = '';
+let busy = false;
+let keySaved = false;
 
 function showStories(stories) {
-  list.replaceChildren(...stories.map(storyItem));
+  if (digest) return;
+  const raw = stories.map((s) => ({ ...s, sources: [{ name: s.source, link: s.link }] }));
+  list.replaceChildren(...raw.map(storyItem));
 }
 
-function showStatus(message) {
+function showDigest(next) {
+  digest = next;
+  list.classList.add('digest');
+  list.replaceChildren(...digest.cards.map(storyItem));
+}
+
+function showStatus(message, isError = false) {
   statusNote.textContent = message;
+  statusNote.classList.toggle('error', isError);
   statusNote.hidden = !message;
 }
 
-async function refresh() {
-  refreshButton.disabled = true;
+function digestDay() {
+  return new Date(digest.created * 1000).toLocaleDateString('en-GB', {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+  });
+}
+
+function writtenToday() {
+  return digest !== null && new Date(digest.created * 1000).toDateString() === new Date().toDateString();
+}
+
+async function loadFeeds() {
   showStatus(list.children.length ? 'Updating…' : 'Loading…');
   try {
     const { stories, failed } = await invoke('refresh');
     showStories(stories);
-    if (failed.length) showStatus(`Could not update: ${failed.join(', ')}.`);
-    else showStatus(stories.length ? '' : 'No stories yet.');
+    feedNote = failed.length ? `Could not update: ${failed.join(', ')}.` : '';
+    showStatus(feedNote || (list.children.length ? '' : 'No stories yet.'));
   } catch (error) {
-    showStatus(`Could not update: ${error}`);
+    feedNote = `Could not update: ${error}`;
+    showStatus(feedNote);
   }
+}
+
+async function writeDigest() {
+  const rejected = document.getElementById('key-rejected');
+  try {
+    if (!(await invoke('has_key'))) return;
+    rejected.hidden = true;
+    showStatus("Writing today's digest… this can take a few minutes.");
+    showDigest(await invoke('make_digest'));
+    showStatus(feedNote);
+  } catch (error) {
+    const shown = digest ? `Showing the digest from ${digestDay()}.` : '';
+    if (error.rejected_key) {
+      document.getElementById('rejected-detail').textContent = shown;
+      rejected.hidden = false;
+      document.getElementById('settings-dot').hidden = false;
+      showStatus(feedNote);
+    } else {
+      const reason = error.message ?? error;
+      showStatus(`Could not write today's digest: ${reason}. ${shown} Press Refresh to try again.`, true);
+    }
+  }
+}
+
+// `again` writes a new digest even if there is one from today
+async function update(again) {
+  // no second update while the first one is on its way
+  if (busy) return;
+  busy = true;
+  refreshButton.disabled = true;
+  await loadFeeds();
+  if (again || !writtenToday()) await writeDigest();
+  // saved while we were busy with the old state
+  if (keySaved) {
+    keySaved = false;
+    if (!writtenToday()) await writeDigest();
+  }
+  busy = false;
   refreshButton.disabled = false;
 }
 
 async function start() {
-  // no second update while the first one is on its way
   refreshButton.disabled = true;
   try {
-    showStories(await invoke('saved_stories'));
+    const saved = await invoke('saved_digest');
+    if (saved) showDigest(saved);
+    else showStories(await invoke('saved_stories'));
   } catch (error) {
-    // refresh() reports its own errors
+    // update() reports its own errors
     console.error(error);
   }
-  await refresh();
+  await update(false);
 }
 
-refreshButton.addEventListener('click', refresh);
+refreshButton.addEventListener('click', () => update(true));
+window.addEventListener('key-saved', () => {
+  if (busy) keySaved = true;
+  else update(false);
+});
 start();

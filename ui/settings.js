@@ -39,6 +39,9 @@
       await invoke('set_key', { key: input.value });
       input.value = '';
       showKeyState(true);
+      byId('key-rejected').hidden = true;
+      // app.js writes the digest if one is due
+      window.dispatchEvent(new Event('key-saved'));
     } catch (error) {
       showError(`Could not save the key: ${error}`);
     }
@@ -55,6 +58,7 @@
   byId('today-tab').addEventListener('click', () => show('today'));
   byId('settings-tab').addEventListener('click', () => show('settings'));
   byId('open-settings').addEventListener('click', () => show('settings'));
+  byId('fix-key').addEventListener('click', () => show('settings'));
   byId('key-form').addEventListener('submit', save);
   check();
 })();

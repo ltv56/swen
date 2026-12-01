@@ -196,8 +196,23 @@ body {
   color: var(--ink-2);
 }
 
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+}
+
+/* digest summaries are short, so show them whole */
+.digest p { display: block; }
+
+.note.error { color: #9b2c4a; }
+
+.warning.bad {
+  background: #fae3e9;
+  color: #9b2c4a;
+}
+
 .source {
-  display: block;
   padding: 0;
   background: none;
   border: 0;
