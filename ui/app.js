@@ -62,8 +62,9 @@ let busy = false;
 let keySaved = false;
 // when the feeds were last updated, in ms
 let lastRun = 0;
-// no automatic update until another key is saved
+// no automatic update until the key works again
 let keyRejected = false;
+const REOPEN_WAIT_MS = 10 * 60_000;
 
 function showStories(stories) {
   if (digest) return;
@@ -117,6 +118,7 @@ async function writeDigest() {
     // from here on, true means the request below uses an old key
     keySaved = false;
     showDigest(await invoke('make_digest'));
+    keyRejected = false;
     showStatus(feedNote);
   } catch (error) {
     const shown = digest ? `Showing the digest from ${digestDay()}.` : '';
@@ -164,7 +166,9 @@ async function runSchedule() {
 
 // opening the app is enough to ask for today's digest, whatever the time
 window.windowOpened = () => {
-  if (new Date(lastRun).toDateString() !== new Date().toDateString()) update(false);
+  const newDay = new Date(lastRun).toDateString() !== new Date().toDateString();
+  // after a failure, not again on every click
+  if (newDay || (!writtenToday() && Date.now() - lastRun >= REOPEN_WAIT_MS)) update(false);
 };
 
 async function start() {
