@@ -10,14 +10,33 @@
 <body>
   <header class="bar">
     <b class="logo">swen</b>
-    <span class="tab">Today</span>
+    <button class="tab" id="today-tab" type="button" aria-current="page">Today</button>
     <time class="date" id="date"></time>
     <button class="button" id="refresh" type="button">Refresh</button>
+    <button class="gear" id="settings-tab" type="button" title="Settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+      <span class="dot" id="settings-dot" hidden></span>
+    </button>
   </header>
-  <main>
+  <main id="today">
+    <div class="warning" id="key-warning" hidden>
+      <span><strong>No daily digest yet.</strong> Add a DeepSeek API key in Settings.</span>
+      <button class="button" id="open-settings" type="button">Open Settings</button>
+    </div>
     <p class="note" id="status" role="status">Loading…</p>
     <ol class="stories" id="stories"></ol>
   </main>
+  <main class="settings" id="settings" hidden>
+    <h2>DeepSeek API key <span class="state" id="key-state" hidden></span></h2>
+    <p>Needed to write the daily digest.</p>
+    <form id="key-form">
+      <input id="key" type="password" autocomplete="off" aria-label="DeepSeek API key">
+      <button class="button primary" id="save-key" type="submit">Save</button>
+    </form>
+    <p class="error" id="key-error" role="alert" hidden></p>
+    <p>Saved in Windows Credential Manager.</p>
+  </main>
+  <script src="settings.js" defer></script>
   <script src="app.js" defer></script>
 </body>
 </html>
