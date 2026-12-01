@@ -33,6 +33,18 @@ pub struct Card {
     pub title: String,
     pub summary: String,
     pub sources: Vec<Source>,
+    /// digests saved by older versions have none
+    #[serde(default)]
+    pub status: Option<Status>,
+}
+
+/// How settled a story is, as judged by the model.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Copy)]
+#[serde(rename_all = "lowercase")]
+pub enum Status {
+    Confirmed,
+    Conditional,
+    Unverified,
 }
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -178,6 +190,8 @@ struct Entry {
     title: String,
     summary: String,
     ids: Vec<i64>,
+    // any JSON, so that a bad one does not spoil the whole reply
+    status: Value,
 }
 
 /// `stories` are the ones sent, numbered from 1.
@@ -210,6 +224,7 @@ fn cards(reply: &str, stories: &[Story]) -> Result<Vec<Card>, String> {
                 title: title.into(),
                 summary: summary.into(),
                 sources,
+                status: serde_json::from_value(entry.status).ok(),
             })
         })
         .take(MAX_CARDS)
@@ -310,6 +325,36 @@ mod tests {
     }
 
     #[test]
+    fn a_status_reaches_the_card() {
+        for (word, status) in [
+            ("confirmed", Status::Confirmed),
+            ("conditional", Status::Conditional),
+            ("unverified", Status::Unverified),
+        ] {
+            let mut story = entry("T", &[1]);
+            story["status"] = json!(word);
+            assert_eq!(read(vec![story]).unwrap()[0].status, Some(status));
+        }
+    }
+
+    #[test]
+    fn an_unusable_status_gives_no_label_and_keeps_the_card() {
+        for bad in [json!("rumour"), json!(null), json!(3)] {
+            let mut story = entry("T", &[1]);
+            story["status"] = bad;
+            assert_eq!(read(vec![story]).unwrap()[0].status, None);
+        }
+        assert_eq!(read(vec![entry("T", &[1])]).unwrap()[0].status, None);
+    }
+
+    #[test]
+    fn a_card_saved_without_a_status_still_loads() {
+        let saved = json!({"title": "T", "summary": "s", "sources": []});
+        let card: Card = serde_json::from_value(saved).unwrap();
+        assert_eq!(card.status, None);
+    }
+
+    #[test]
     fn keeps_at_most_10_entries() {
         let stories: Vec<_> = (0..12)
             .map(|i| story(&i.to_string(), "x", Some(1)))
@@ -365,7 +410,7 @@ mod tests {
                 serde_json::from_str::<Value>(&body).unwrap()["usage"]
             );
             for card in cards(&content(&body).unwrap(), &sent).unwrap() {
-                println!("\n{}\n{}", card.title, card.summary);
+                println!("\n{} [{:?}]\n{}", card.title, card.status, card.summary);
                 for source in card.sources {
                     let story = sent.iter().find(|s| s.link == source.link).unwrap();
                     println!("  - {}: {}", source.name, story.title);
