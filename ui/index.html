@@ -39,6 +39,13 @@
     </form>
     <p class="error" id="key-error" role="alert" hidden></p>
     <p>Saved in Windows Credential Manager.</p>
+    <fieldset id="close-choice">
+      <legend>When I close the window</legend>
+      <label><input type="radio" name="close" value="ask"> Ask every time</label>
+      <label><input type="radio" name="close" value="tray"> Keep running in the tray</label>
+      <label><input type="radio" name="close" value="quit"> Quit swen</label>
+    </fieldset>
+    <p class="error" id="close-error" role="alert" hidden></p>
   </main>
   <dialog class="ask" id="close-dialog" aria-labelledby="close-title">
     <h2 id="close-title">Keep swen running?</h2>

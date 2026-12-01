@@ -37,7 +37,9 @@ fn main() {
             key::has_key,
             key::set_key,
             open::open_link,
-            close::close_app
+            close::close_app,
+            close::close_choice,
+            close::set_close_choice
         ])
         .run(tauri::generate_context!())
         .expect("failed to start swen");

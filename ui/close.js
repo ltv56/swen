@@ -15,7 +15,7 @@
     const remember = byId('remember-close').checked;
     dialog.close();
     try {
-      await invoke('close_app', { action, remember });
+      await invoke('close_app', { action, rememberIt: remember });
     } catch (error) {
       console.error(error);
     }

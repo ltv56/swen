@@ -15,6 +15,33 @@
     // do not keep a typed key around
     input.value = '';
     errorNote.hidden = true;
+    // the question on close may have changed it
+    if (settings) showCloseChoice();
+  }
+
+  async function showCloseChoice() {
+    const note = byId('close-error');
+    note.hidden = true;
+    try {
+      const choice = (await invoke('close_choice')) ?? 'ask';
+      document.querySelector(`input[name="close"][value="${choice}"]`).checked = true;
+    } catch (error) {
+      note.textContent = `Could not read this setting: ${error}`;
+      note.hidden = false;
+    }
+  }
+
+  async function saveCloseChoice({ target }) {
+    const choice = target.value === 'ask' ? null : target.value;
+    try {
+      await invoke('set_close_choice', { choice });
+      byId('close-error').hidden = true;
+    } catch (error) {
+      // go back to what is really saved, then say why
+      await showCloseChoice();
+      byId('close-error').textContent = `Could not save this setting: ${error}`;
+      byId('close-error').hidden = false;
+    }
   }
 
   function showError(message) {
@@ -62,5 +89,6 @@
   byId('open-settings').addEventListener('click', () => show('settings'));
   byId('fix-key').addEventListener('click', () => show('settings'));
   byId('key-form').addEventListener('submit', save);
+  byId('close-choice').addEventListener('change', saveCloseChoice);
   check();
 })();
