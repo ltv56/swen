@@ -108,7 +108,7 @@ body {
 .settings .error { color: #9b2c4a; }
 .settings form { display: flex; gap: 8px; }
 
-.settings input {
+.settings input:not([type]), .settings input[type="password"] {
   flex: 1;
   min-width: 0;
   padding: 4px 10px;
@@ -117,7 +117,24 @@ body {
   font: inherit;
 }
 
-.primary {
+.settings fieldset {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 14px 0 0;
+  border: 0;
+  border-top: 1px solid var(--rule);
+}
+
+/* floated, so it sits under the border and not on it */
+.settings legend { float: left; width: 100%; padding: 14px 0 4px; font-size: 15px; font-weight: 700; }
+.settings fieldset label { display: flex; align-items: center; gap: 8px; }
+.settings fieldset input { accent-color: var(--accent); }
+.settings fieldset .indent { margin-left: 22px; }
+.settings legend + .indent, .settings fieldset p { clear: both; }
+
+/* two classes, to win over .button below */
+.button.primary {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--panel);
@@ -223,3 +240,20 @@ body {
 }
 
 .source:hover { text-decoration: underline; }
+
+.ask {
+  /* the reset above removes the centering */
+  margin: auto;
+  width: min(340px, calc(100% - 32px));
+  padding: 16px;
+  border: 0;
+  border-radius: 10px;
+  color: var(--ink);
+}
+
+.ask[open] { display: grid; gap: 10px; }
+.ask::backdrop { background: #15202a66; }
+.ask h2 { font-size: 15px; }
+.ask p { color: var(--ink-2); }
+.ask input { accent-color: var(--accent); }
+.actions { display: flex; justify-content: flex-end; gap: 8px; }
