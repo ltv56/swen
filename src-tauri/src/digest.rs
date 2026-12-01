@@ -85,7 +85,8 @@ async fn write(stories: Vec<Story>, key: &str) -> Result<Digest, Failure> {
     }
     let body = ask(&request(&stories), key).await?;
     Ok(Digest {
-        created: now,
+        // when it was finished: the request may run past midnight
+        created: unix_now()?,
         cards: cards(&content(&body)?, &stories)?,
     })
 }
