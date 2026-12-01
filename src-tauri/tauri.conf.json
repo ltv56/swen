@@ -6,7 +6,7 @@
   "build": { "frontendDist": "../ui" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "swen", "width": 1000, "height": 760 }],
+    "windows": [{ "title": "swen", "width": 1000, "height": 760, "visible": false }],
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self'"
     }
