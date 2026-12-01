@@ -35,9 +35,106 @@ body {
 
 .tab {
   padding: 3px 4px;
+  background: none;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.tab[aria-current] {
   color: var(--accent);
-  border-bottom: 2px solid var(--accent);
+  border-bottom-color: var(--accent);
   font-weight: 600;
+}
+
+.gear {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  background: none;
+  border: 0;
+  border-radius: 6px;
+  color: inherit;
+  cursor: pointer;
+}
+
+.gear[aria-current] {
+  background: var(--bg);
+  color: var(--accent);
+}
+
+.dot {
+  position: absolute;
+  top: 2px;
+  right: 1px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #9b2c4a;
+}
+
+/* some rules below set display, which would beat the hidden attribute */
+[hidden] { display: none !important; }
+
+.warning {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 604px;
+  margin: 14px auto 0;
+  padding: 10px 14px;
+  border-radius: 8px;
+  background: #fbeed3;
+  color: #85560a;
+}
+
+.warning .button { flex: none; }
+
+.settings {
+  display: grid;
+  gap: 10px;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 24px 18px;
+}
+
+.settings h2 { font-size: 15px; }
+.settings p { color: var(--ink-2); font-size: 13px; }
+.settings .error { color: #9b2c4a; }
+.settings form { display: flex; gap: 8px; }
+
+.settings input {
+  flex: 1;
+  min-width: 0;
+  padding: 4px 10px;
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  font: inherit;
+}
+
+.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--panel);
+}
+
+.state {
+  margin-left: 6px;
+  padding: 2px 8px;
+  border-radius: 99px;
+  background: #e0f2e7;
+  color: #17663a;
+  font-size: 11px;
+}
+
+.state.missing {
+  background: #fbeed3;
+  color: #85560a;
 }
 
 .date { margin-left: auto; }
@@ -99,8 +196,23 @@ body {
   color: var(--ink-2);
 }
 
+.sources {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 12px;
+}
+
+/* digest summaries are short, so show them whole */
+.digest p { display: block; }
+
+.note.error { color: #9b2c4a; }
+
+.warning.bad {
+  background: #fae3e9;
+  color: #9b2c4a;
+}
+
 .source {
-  display: block;
   padding: 0;
   background: none;
   border: 0;
