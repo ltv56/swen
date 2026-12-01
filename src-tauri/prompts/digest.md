@@ -12,8 +12,12 @@ Pick the 10 most important events and write one entry for each.
 - `title`: one plain headline in English.
 - `summary`: at most two sentences and 40 words in English, saying only what the listed items say. When they hold little more than a headline, write one sentence. Never fill gaps with background knowledge or guesses.
 - Say who claims something when it is not confirmed.
+- `status`: how settled the thing in your `title` is, going only by the listed items. Take the first that fits:
+  - `unverified`: an allegation, anonymous sources, disputed, or only one side of a conflict says so.
+  - `conditional`: it depends on a later step, such as a proposal, a pending vote or approval, or a forecast.
+  - `confirmed`: it has happened, or the party responsible announced it.
 - Some items are not in English. Write in English anyway.
 
 Reply with JSON only, most important first:
 
-{"stories": [{"title": "…", "summary": "…", "ids": [3, 17]}]}
+{"stories": [{"title": "…", "summary": "…", "ids": [3, 17], "status": "confirmed"}]}
