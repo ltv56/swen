@@ -23,6 +23,10 @@
       <span><strong>No daily digest yet.</strong> Add a DeepSeek API key in Settings.</span>
       <button class="button" id="open-settings" type="button">Open Settings</button>
     </div>
+    <div class="warning bad" id="key-rejected" hidden>
+      <span><strong>DeepSeek rejected your API key.</strong> <span id="rejected-detail"></span></span>
+      <button class="button" id="fix-key" type="button">Open Settings</button>
+    </div>
     <p class="note" id="status" role="status">Loading…</p>
     <ol class="stories" id="stories"></ol>
   </main>

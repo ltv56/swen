@@ -7,6 +7,19 @@ fn entry() -> Result<Entry, String> {
     Entry::new("io.github.ltv56.swen", "deepseek").map_err(text)
 }
 
+/// Call once before using the key.
+pub fn init() {
+    // without a store the app still shows news, and Settings reports the error
+    match windows_native_keyring_store::Store::new() {
+        Ok(store) => keyring_core::set_default_store(store),
+        Err(error) => eprintln!("credential store: {error}"),
+    }
+}
+
+pub fn read() -> Result<String, String> {
+    entry()?.get_password().map_err(text)
+}
+
 #[tauri::command]
 pub fn has_key() -> Result<bool, String> {
     exists(&entry()?)
