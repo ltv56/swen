@@ -213,6 +213,17 @@ body {
   color: var(--ink-2);
 }
 
+.label {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: 99px;
+  font: 600 11px/1.6 Inter, system-ui, sans-serif;
+  vertical-align: 2px;
+}
+
+.label.conditional { background: #fbeed3; color: #85560a; }
+.label.unverified { background: #fae3e9; color: #9b2c4a; }
+
 .sources {
   display: flex;
   flex-wrap: wrap;

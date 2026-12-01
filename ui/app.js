@@ -38,10 +38,17 @@ function sourceButton(name, link) {
   return button;
 }
 
+const STATUS_LABELS = { conditional: 'Conditional', unverified: 'Unverified' };
+
 // a raw story and a digest card look the same
-function storyItem({ title, summary, sources }) {
+function storyItem({ title, summary, sources, status }) {
   const body = document.createElement('div');
-  body.append(element('h2', title));
+  const heading = element('h2', title);
+  // only a story that is not settled gets a label
+  if (status in STATUS_LABELS) {
+    heading.append(' ', element('span', STATUS_LABELS[status], `label ${status}`));
+  }
+  body.append(heading);
   if (summary) body.append(element('p', summary));
   const links = element('div', '', 'sources');
   links.append(...sources.map(({ name, link }) => sourceButton(name, link)));

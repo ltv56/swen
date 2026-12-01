@@ -37,7 +37,7 @@ cargo test writes_a_real_digest -- --ignored --nocapture
 
 The key is listed in Windows Credential Manager under `io.github.ltv56.swen`. Remove it there to start without a key (`cmdkey /list` shows it).
 
-5. With a key: the digest appears after the feeds update. Restart: it shows at once and no new one is written. Refresh writes a new one.
+5. With a key: the digest appears after the feeds update. Restart: it shows at once and no new one is written. Refresh writes a new one. Some stories carry a Conditional or Unverified label next to the title. A digest saved by an older version shows without labels.
 6. Save a wrong key and press Refresh: a red warning leads to Settings and the old digest stays.
 7. Minimize the app and start it again: no second window, the first one comes back.
 8. Close the window: swen asks, and Escape cancels. "Keep running" hides it to the tray, where a left click opens it and the right-click menu has "Open swen" and "Quit". With "Remember my choice" ticked it does not ask again, also after a restart.
