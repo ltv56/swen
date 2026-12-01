@@ -32,6 +32,10 @@ impl Store {
                 CREATE TABLE IF NOT EXISTS digest (
                     id INTEGER PRIMARY KEY CHECK (id = 1),
                     json TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS settings (
+                    name TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
                 )",
             )
             .map_err(text)?;
@@ -82,6 +86,27 @@ impl Store {
             .optional()
             .map_err(text)?;
         Ok(json.and_then(|json| serde_json::from_str(&json).ok()))
+    }
+
+    pub fn set_setting(&mut self, name: &str, value: &str) -> Result<(), String> {
+        self.0
+            .execute(
+                "INSERT OR REPLACE INTO settings VALUES (?1, ?2)",
+                [name, value],
+            )
+            .map_err(text)?;
+        Ok(())
+    }
+
+    pub fn setting(&self, name: &str) -> Result<Option<String>, String> {
+        self.0
+            .query_row(
+                "SELECT value FROM settings WHERE name = ?1",
+                [name],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(text)
     }
 
     /// Newest first, undated last, each link once.
@@ -191,6 +216,16 @@ mod tests {
             store.save_digest(&digest).unwrap();
         }
         assert_eq!(store.digest().unwrap().unwrap().created, 2);
+    }
+
+    #[test]
+    fn remembers_a_setting() {
+        let mut store = store();
+        assert_eq!(store.setting("close").unwrap(), None);
+        for value in ["tray", "quit"] {
+            store.set_setting("close", value).unwrap();
+        }
+        assert_eq!(store.setting("close").unwrap().as_deref(), Some("quit"));
     }
 
     #[test]

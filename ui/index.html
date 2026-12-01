@@ -39,7 +39,37 @@
     </form>
     <p class="error" id="key-error" role="alert" hidden></p>
     <p>Saved in Windows Credential Manager.</p>
+    <fieldset id="close-choice">
+      <legend>When I close the window</legend>
+      <label><input type="radio" name="close" value="ask"> Ask every time</label>
+      <label><input type="radio" name="close" value="tray"> Keep running in the tray</label>
+      <label><input type="radio" name="close" value="quit"> Quit swen</label>
+    </fieldset>
+    <p class="error" id="close-error" role="alert" hidden></p>
+    <fieldset id="startup">
+      <legend>Startup</legend>
+      <label><input type="checkbox" id="start-with-windows" disabled> Start swen when Windows starts</label>
+      <label class="indent"><input type="checkbox" id="start-hidden" disabled> Start hidden in the tray</label>
+    </fieldset>
+    <p class="error" id="startup-error" role="alert" hidden></p>
+    <fieldset id="daily-digest">
+      <legend>Daily digest</legend>
+      <label><input type="checkbox" id="auto-digest" disabled> Write it automatically from 07:00</label>
+      <p class="indent">Tries again at 08:00, 12:00 and 19:00 if it fails. Each digest is a paid request.</p>
+    </fieldset>
+    <p class="error" id="digest-error" role="alert" hidden></p>
   </main>
+  <dialog class="ask" id="close-dialog" aria-labelledby="close-title">
+    <h2 id="close-title">Keep swen running?</h2>
+    <p>In the tray, swen can write your digest every morning.</p>
+    <label><input type="checkbox" id="remember-close" checked> Remember my choice</label>
+    <div class="actions">
+      <button class="button" id="quit" type="button">Quit</button>
+      <button class="button primary" id="keep-running" type="button" autofocus>Keep running</button>
+    </div>
+  </dialog>
+  <script src="close.js" defer></script>
+  <script src="schedule.js" defer></script>
   <script src="settings.js" defer></script>
   <script src="app.js" defer></script>
 </body>

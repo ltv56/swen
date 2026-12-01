@@ -60,6 +60,11 @@ let digest = null;
 let feedNote = '';
 let busy = false;
 let keySaved = false;
+// when the feeds were last updated, in ms
+let lastRun = 0;
+// no automatic update until the key works again
+let keyRejected = false;
+const REOPEN_WAIT_MS = 10 * 60_000;
 
 function showStories(stories) {
   if (digest) return;
@@ -113,6 +118,7 @@ async function writeDigest() {
     // from here on, true means the request below uses an old key
     keySaved = false;
     showDigest(await invoke('make_digest'));
+    keyRejected = false;
     showStatus(feedNote);
   } catch (error) {
     const shown = digest ? `Showing the digest from ${digestDay()}.` : '';
@@ -120,6 +126,7 @@ async function writeDigest() {
       // it was the old key, so nothing to report
       showStatus(feedNote);
     } else if (error.rejected_key) {
+      keyRejected = true;
       document.getElementById('rejected-detail').textContent = shown;
       rejected.hidden = false;
       document.getElementById('settings-dot').hidden = false;
@@ -136,6 +143,7 @@ async function update(again) {
   // no second update while the first one is on its way
   if (busy) return;
   busy = true;
+  lastRun = Date.now();
   refreshButton.disabled = true;
   await loadFeeds();
   if (again || !writtenToday()) await writeDigest();
@@ -145,6 +153,23 @@ async function update(again) {
   busy = false;
   refreshButton.disabled = false;
 }
+
+// the app can run for days, mostly hidden in the tray
+async function runSchedule() {
+  if (busy || keyRejected || writtenToday() || !slotDue(Date.now(), lastRun)) return;
+  try {
+    if (await invoke('auto_digest')) await update(false);
+  } catch (error) {
+    console.error(error);
+  }
+}
+
+// opening the app is enough to ask for today's digest, whatever the time
+window.windowOpened = () => {
+  const newDay = new Date(lastRun).toDateString() !== new Date().toDateString();
+  // after a failure, not again on every click
+  if (newDay || (!writtenToday() && Date.now() - lastRun >= REOPEN_WAIT_MS)) update(false);
+};
 
 async function start() {
   refreshButton.disabled = true;
@@ -156,11 +181,22 @@ async function start() {
     // update() reports its own errors
     console.error(error);
   }
-  await update(false);
+  let shown = true;
+  try {
+    shown = await invoke('window_shown');
+  } catch (error) {
+    console.error(error);
+  }
+  refreshButton.disabled = busy;
+  // started hidden with Windows: wait for the schedule
+  if (shown) await update(false);
+  else await runSchedule();
+  setInterval(runSchedule, 60_000);
 }
 
 refreshButton.addEventListener('click', () => update(true));
 window.addEventListener('key-saved', () => {
+  keyRejected = false;
   if (busy) keySaved = true;
   else update(false);
 });
