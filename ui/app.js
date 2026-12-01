@@ -110,11 +110,16 @@ async function writeDigest() {
     if (!(await invoke('has_key'))) return;
     rejected.hidden = true;
     showStatus("Writing today's digest… this can take a few minutes.");
+    // from here on, true means the request below uses an old key
+    keySaved = false;
     showDigest(await invoke('make_digest'));
     showStatus(feedNote);
   } catch (error) {
     const shown = digest ? `Showing the digest from ${digestDay()}.` : '';
-    if (error.rejected_key) {
+    if (error.rejected_key && keySaved) {
+      // it was the old key, so nothing to report
+      showStatus(feedNote);
+    } else if (error.rejected_key) {
       document.getElementById('rejected-detail').textContent = shown;
       rejected.hidden = false;
       document.getElementById('settings-dot').hidden = false;
@@ -135,10 +140,8 @@ async function update(again) {
   await loadFeeds();
   if (again || !writtenToday()) await writeDigest();
   // saved while we were busy with the old state
-  if (keySaved) {
-    keySaved = false;
-    if (!writtenToday()) await writeDigest();
-  }
+  if (keySaved && !writtenToday()) await writeDigest();
+  keySaved = false;
   busy = false;
   refreshButton.disabled = false;
 }

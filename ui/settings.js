@@ -49,7 +49,9 @@
 
   async function check() {
     try {
-      showKeyState(await invoke('has_key'));
+      const saved = await invoke('has_key');
+      // a save may have finished while we were asking
+      if (byId('key-state').textContent !== 'Saved') showKeyState(saved);
     } catch (error) {
       showError(`Could not read the saved key: ${error}`);
     }
