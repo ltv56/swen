@@ -1,5 +1,11 @@
 # Testing
 
+The schedule, from the repository root:
+
+```sh
+node --test tests/schedule.test.mjs
+```
+
 Run in `src-tauri/`:
 
 ```sh
@@ -37,6 +43,7 @@ The key is listed in Windows Credential Manager under `io.github.ltv56.swen`. Re
 8. Close the window: swen asks, and Escape cancels. "Keep running" hides it to the tray, where a left click opens it and the right-click menu has "Open swen" and "Quit". With "Remember my choice" ticked it does not ask again, also after a restart.
 9. Settings shows the saved choice under "When I close the window". Pick each of the three and close the window to see it apply.
 10. Tick "Start swen when Windows starts" and sign in again: only the tray icon appears. Untick "Start hidden in the tray": the window opens too. Starting swen yourself always shows it. A build from source registers its own path, so untick it when done (it is the `swen` value under `HKCU\Software\Microsoft\Windows\CurrentVersion\Run`).
+11. Leave swen in the tray over 07:00 (or set the computer clock): the new digest is there when you open it. With "Write it automatically from 07:00" off, it is written only when you open swen.
 
 An installed swen that is running also blocks a build from source, so quit it first.
 

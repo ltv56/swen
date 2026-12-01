@@ -1,6 +1,6 @@
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{App, AppHandle, Manager};
+use tauri::{App, AppHandle, Manager, Window};
 
 pub fn add(app: &App) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open swen", true, None::<&str>)?;
@@ -42,4 +42,12 @@ pub fn show_window(app: &AppHandle) {
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
+    // does nothing while the page is still loading
+    let _ = window.eval("window.windowOpened?.()");
+}
+
+/// False after a hidden start.
+#[tauri::command]
+pub fn window_shown(window: Window) -> Result<bool, String> {
+    window.is_visible().map_err(|e| e.to_string())
 }

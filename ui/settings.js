@@ -19,6 +19,7 @@
     if (settings) {
       showCloseChoice();
       showStartup();
+      showAutoDigest();
     }
   }
 
@@ -84,6 +85,29 @@
     }
   }
 
+  async function showAutoDigest() {
+    const box = byId('auto-digest');
+    byId('digest-error').hidden = true;
+    try {
+      box.checked = await invoke('auto_digest');
+      box.disabled = false;
+    } catch (error) {
+      byId('digest-error').textContent = `Could not read this setting: ${error}`;
+      byId('digest-error').hidden = false;
+    }
+  }
+
+  async function saveAutoDigest({ target }) {
+    try {
+      await invoke('set_auto_digest', { enabled: target.checked });
+      byId('digest-error').hidden = true;
+    } catch (error) {
+      await showAutoDigest();
+      byId('digest-error').textContent = `Could not save this setting: ${error}`;
+      byId('digest-error').hidden = false;
+    }
+  }
+
   function showError(message) {
     errorNote.textContent = message;
     errorNote.hidden = false;
@@ -131,5 +155,6 @@
   byId('key-form').addEventListener('submit', save);
   byId('close-choice').addEventListener('change', saveCloseChoice);
   byId('startup').addEventListener('change', saveStartup);
+  byId('daily-digest').addEventListener('change', saveAutoDigest);
   check();
 })();
