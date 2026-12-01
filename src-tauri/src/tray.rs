@@ -34,7 +34,16 @@ pub fn add(app: &App) -> tauri::Result<()> {
     Ok(())
 }
 
+/// For when the user opens swen, so it also asks for today's digest.
 pub fn show_window(app: &AppHandle) {
+    raise_window(app);
+    if let Some(window) = app.get_webview_window("main") {
+        // does nothing while the page is still loading
+        let _ = window.eval("window.windowOpened?.()");
+    }
+}
+
+pub fn raise_window(app: &AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
@@ -42,8 +51,6 @@ pub fn show_window(app: &AppHandle) {
     let _ = window.unminimize();
     let _ = window.show();
     let _ = window.set_focus();
-    // does nothing while the page is still loading
-    let _ = window.eval("window.windowOpened?.()");
 }
 
 /// False after a hidden start.

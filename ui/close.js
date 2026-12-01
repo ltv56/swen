@@ -16,6 +16,8 @@
     dialog.close();
     try {
       await invoke('close_app', { action, rememberIt: remember });
+      // Settings may be showing the old choice
+      window.dispatchEvent(new Event('close-choice-saved'));
     } catch (error) {
       console.error(error);
     }
