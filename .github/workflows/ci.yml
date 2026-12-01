@@ -22,3 +22,5 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+      - run: node --test tests/schedule.test.mjs
+        working-directory: .

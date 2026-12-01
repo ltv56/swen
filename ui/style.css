@@ -131,6 +131,7 @@ body {
 .settings fieldset label { display: flex; align-items: center; gap: 8px; }
 .settings fieldset input { accent-color: var(--accent); }
 .settings fieldset .indent { margin-left: 22px; }
+.settings legend + .indent, .settings fieldset p { clear: both; }
 
 /* two classes, to win over .button below */
 .button.primary {

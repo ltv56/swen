@@ -8,6 +8,7 @@ mod feed;
 mod key;
 mod news;
 mod open;
+mod schedule;
 mod startup;
 mod tray;
 
@@ -58,7 +59,10 @@ fn main() {
             close::set_close_choice,
             startup::startup,
             startup::set_start_with_windows,
-            startup::set_start_hidden
+            startup::set_start_hidden,
+            schedule::auto_digest,
+            schedule::set_auto_digest,
+            tray::window_shown
         ])
         .run(tauri::generate_context!())
         .expect("failed to start swen");
