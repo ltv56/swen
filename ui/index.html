@@ -40,6 +40,16 @@
     <p class="error" id="key-error" role="alert" hidden></p>
     <p>Saved in Windows Credential Manager.</p>
   </main>
+  <dialog class="ask" id="close-dialog" aria-labelledby="close-title">
+    <h2 id="close-title">Keep swen running?</h2>
+    <p>It stays in the system tray, so it is quick to open again.</p>
+    <label><input type="checkbox" id="remember-close" checked> Remember my choice</label>
+    <div class="actions">
+      <button class="button" id="quit" type="button">Quit</button>
+      <button class="button primary" id="keep-running" type="button" autofocus>Keep running</button>
+    </div>
+  </dialog>
+  <script src="close.js" defer></script>
   <script src="settings.js" defer></script>
   <script src="app.js" defer></script>
 </body>
