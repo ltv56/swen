@@ -156,5 +156,6 @@
   byId('close-choice').addEventListener('change', saveCloseChoice);
   byId('startup').addEventListener('change', saveStartup);
   byId('daily-digest').addEventListener('change', saveAutoDigest);
+  window.addEventListener('close-choice-saved', showCloseChoice);
   check();
 })();

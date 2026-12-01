@@ -58,7 +58,7 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
 
 fn ask(app: &AppHandle) {
     // the window can be minimized when it is closed from the taskbar
-    tray::show_window(app);
+    tray::raise_window(app);
     let asked = app
         .get_webview_window("main")
         .is_some_and(|window| window.eval("askOnClose()").is_ok());
