@@ -3,7 +3,7 @@
   { "id": "gn-science", "name": "Google News Science",    "type": "google-news", "url": "https://news.google.com/rss/headlines/section/topic/SCIENCE?hl=en-US&gl=US&ceid=US:en" },
   { "id": "gn-tech",    "name": "Google News Technology", "type": "google-news", "url": "https://news.google.com/rss/headlines/section/topic/TECHNOLOGY?hl=en-US&gl=US&ceid=US:en" },
   { "id": "reuters",    "name": "Reuters",                "type": "google-news", "url": "https://news.google.com/rss/search?q=site%3Areuters.com%20when%3A1d&hl=en-US&gl=US&ceid=US:en", "host": "reuters.com" },
-  { "id": "bbc",        "name": "BBC World",              "type": "official", "url": "https://feeds.bbci.co.uk/news/world/rss.xml" },
+  { "id": "bbc",        "name": "BBC",                    "type": "official", "url": "https://feeds.bbci.co.uk/news/world/rss.xml" },
   { "id": "quanta",     "name": "Quanta Magazine",        "type": "official", "url": "https://www.quantamagazine.org/feed/" },
   { "id": "nature",     "name": "Nature News",            "type": "official", "url": "https://www.nature.com/nature.rss" },
   { "id": "ars",        "name": "Ars Technica",           "type": "official", "url": "https://feeds.arstechnica.com/arstechnica/index" },

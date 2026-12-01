@@ -111,8 +111,9 @@ fn request(stories: &[Story]) -> Value {
             {"role": "user", "content": items.join("\n")},
         ],
         "response_format": {"type": "json_object"},
-        // on by default, and much slower
-        "thinking": {"type": "disabled"},
+        // without thinking it merges events that are only related
+        "thinking": {"type": "enabled"},
+        "reasoning_effort": "low",
     })
 }
 
