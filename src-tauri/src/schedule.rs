@@ -5,7 +5,7 @@ use tauri::State;
 use crate::db::Store;
 use crate::news::lock;
 
-const SETTING: &str = "auto_digest";
+pub(crate) const SETTING: &str = "auto_digest";
 
 fn enabled(store: &Store) -> Result<bool, String> {
     Ok(store.setting(SETTING)?.as_deref() != Some("no"))
