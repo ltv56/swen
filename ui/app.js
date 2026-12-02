@@ -178,8 +178,20 @@ window.windowOpened = () => {
   if (newDay || (!writtenToday() && Date.now() - lastRun >= REOPEN_WAIT_MS)) update(false);
 };
 
+async function showStoreProblem() {
+  try {
+    const problem = await invoke('store_problem');
+    if (!problem) return;
+    document.getElementById('store-detail').textContent = `(${problem})`;
+    document.getElementById('store-problem').hidden = false;
+  } catch (error) {
+    console.error(error);
+  }
+}
+
 async function start() {
   refreshButton.disabled = true;
+  await showStoreProblem();
   try {
     const saved = await invoke('saved_digest');
     if (saved) showDigest(saved);
