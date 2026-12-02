@@ -17,6 +17,20 @@ impl Store {
         Self::new(Connection::open(path).map_err(text)?)
     }
 
+    /// A store that is only kept in memory when the file cannot be used. The file is not touched.
+    pub fn open_or_memory(path: &Path) -> (Self, Option<String>) {
+        match Self::open(path) {
+            Ok(store) => (store, None),
+            Err(error) => {
+                let memory = Connection::open_in_memory()
+                    .map_err(text)
+                    .and_then(Self::new)
+                    .expect("an in-memory database always opens");
+                (memory, Some(error))
+            }
+        }
+    }
+
     pub(crate) fn new(connection: Connection) -> Result<Self, String> {
         connection
             .execute_batch(
@@ -136,6 +150,14 @@ impl Store {
     }
 }
 
+/// Why the saved data could not be opened, if it could not.
+pub struct StoreProblem(pub Option<String>);
+
+#[tauri::command]
+pub fn store_problem(problem: tauri::State<'_, StoreProblem>) -> Option<String> {
+    problem.0.clone()
+}
+
 fn text(error: rusqlite::Error) -> String {
     error.to_string()
 }
@@ -226,6 +248,26 @@ mod tests {
             store.set_setting("close", value).unwrap();
         }
         assert_eq!(store.setting("close").unwrap().as_deref(), Some("quit"));
+    }
+
+    #[test]
+    fn a_database_that_cannot_open_gives_a_store_in_memory_and_the_reason() {
+        let dir = std::env::temp_dir().join(format!("swen-bad-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("stories.db");
+        std::fs::write(&path, "this is not a database, just some text".repeat(50)).unwrap();
+        let (mut store, problem) = Store::open_or_memory(&path);
+        assert!(problem.is_some());
+        store.save("a", &[story("x", Some(1))]).unwrap();
+        assert_eq!(links(&store), ["x"]);
+        assert!(std::fs::read(&path).unwrap().starts_with(b"this is not"));
+        std::fs::remove_dir_all(dir).unwrap();
+        assert!(
+            Store::open_or_memory(&std::env::temp_dir().join("swen-ok.db"))
+                .1
+                .is_none()
+        );
+        let _ = std::fs::remove_file(std::env::temp_dir().join("swen-ok.db"));
     }
 
     #[test]
