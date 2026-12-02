@@ -192,8 +192,8 @@ struct Reply {
 struct Entry {
     title: String,
     summary: String,
-    // any JSON, so that one bad number does not spoil the whole reply
-    ids: Vec<Value>,
+    // any JSON, so that bad ids do not spoil the whole reply
+    ids: Value,
     // any JSON, so that a bad one does not spoil the whole reply
     status: Value,
 }
@@ -219,7 +219,9 @@ fn cards(reply: &str, stories: &[Story]) -> Result<Vec<Card>, String> {
             let mut names = HashSet::new();
             let sources: Vec<_> = entry
                 .ids
-                .iter()
+                .as_array()
+                .into_iter()
+                .flatten()
                 .filter_map(|id| {
                     let index = usize::try_from(id.as_i64()?).ok()?.checked_sub(1)?;
                     let story = stories.get(index)?;
@@ -330,12 +332,26 @@ mod tests {
     }
 
     #[test]
+    fn ids_that_are_not_a_list_leave_the_other_entries_alone() {
+        for bad in [json!(null), json!({"a": 1}), json!(2)] {
+            let mut broken = entry("broken", &[]);
+            broken["ids"] = bad;
+            let cards = read(vec![broken, entry("ok", &[1])]).unwrap();
+            assert_eq!(cards.len(), 1);
+            assert_eq!(cards[0].title, "ok");
+        }
+    }
+
+    #[test]
     fn a_long_headline_is_cut_before_it_is_sent() {
         let mut long = story("a", "BBC", Some(1));
         long.title = "x".repeat(100_000);
         let body = request(&[long]);
         let sent = body["messages"][1]["content"].as_str().unwrap();
-        assert!(sent.chars().count() < 1000);
+        assert_eq!(
+            sent,
+            format!("1. [BBC] {} | ", "x".repeat(MAX_INPUT_TITLE_CHARS))
+        );
     }
 
     #[test]
