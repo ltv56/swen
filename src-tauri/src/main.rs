@@ -31,7 +31,11 @@ fn main() {
         .setup(|app| {
             key::init();
             let path = app.path().app_data_dir()?.join("stories.db");
-            let store = db::Store::open(&path)?;
+            let (store, problem) = db::Store::open_or_memory(&path);
+            if let Some(problem) = &problem {
+                eprintln!("could not open the saved data: {problem}");
+            }
+            app.manage(db::StoreProblem(problem));
             let args: Vec<_> = std::env::args().collect();
             let hidden = startup::starts_hidden(&args, &store).unwrap_or_else(|error| {
                 eprintln!("could not read the startup setting: {error}");
@@ -49,6 +53,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             news::saved_stories,
             news::refresh,
+            db::store_problem,
             digest::saved_digest,
             digest::make_digest,
             key::has_key,
