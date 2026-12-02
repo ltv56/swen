@@ -5,6 +5,7 @@ use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
 
 use crate::digest::Digest;
 use crate::feed::Story;
+use crate::schedule::SETTING as AUTO_DIGEST;
 
 /// Stories of the last successful load of each feed.
 pub struct Store(Connection);
@@ -14,7 +15,23 @@ impl Store {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
         }
-        Self::new(Connection::open(path).map_err(text)?)
+        let connection = Connection::open(path).map_err(text)?;
+        // one transaction, so a file that turns out to be unusable is left as it was
+        connection.execute_batch("BEGIN").map_err(text)?;
+        let store = Self::new(connection).and_then(|store| {
+            // a table with other columns, or a damaged page, only fails on first use
+            store.stories()?;
+            store.digest()?;
+            store.setting("probe")?;
+            Ok(store)
+        });
+        match store {
+            Ok(store) => {
+                store.0.execute_batch("COMMIT").map_err(text)?;
+                Ok(store)
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// A store that is only kept in memory when the file cannot be used. The file is not touched.
@@ -25,6 +42,11 @@ impl Store {
                 let memory = Connection::open_in_memory()
                     .map_err(text)
                     .and_then(Self::new)
+                    .and_then(|mut store| {
+                        // nothing would remember a choice made before, so no paid request on its own
+                        store.set_setting(AUTO_DIGEST, "no")?;
+                        Ok(store)
+                    })
                     .expect("an in-memory database always opens");
                 (memory, Some(error))
             }
@@ -250,24 +272,55 @@ mod tests {
         assert_eq!(store.setting("close").unwrap().as_deref(), Some("quit"));
     }
 
+    fn temp_path(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("swen-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir.join("stories.db")
+    }
+
+    fn fallback(path: &Path, content: &[u8]) -> (Store, Option<String>) {
+        std::fs::write(path, content).unwrap();
+        let result = Store::open_or_memory(path);
+        assert_eq!(std::fs::read(path).unwrap(), content);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+        result
+    }
+
     #[test]
     fn a_database_that_cannot_open_gives_a_store_in_memory_and_the_reason() {
-        let dir = std::env::temp_dir().join(format!("swen-bad-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("stories.db");
-        std::fs::write(&path, "this is not a database, just some text".repeat(50)).unwrap();
-        let (mut store, problem) = Store::open_or_memory(&path);
+        let text = "this is not a database, just some text".repeat(50);
+        let (mut store, problem) = fallback(&temp_path("bad"), text.as_bytes());
         assert!(problem.is_some());
         store.save("a", &[story("x", Some(1))]).unwrap();
         assert_eq!(links(&store), ["x"]);
-        assert!(std::fs::read(&path).unwrap().starts_with(b"this is not"));
-        std::fs::remove_dir_all(dir).unwrap();
-        assert!(
-            Store::open_or_memory(&std::env::temp_dir().join("swen-ok.db"))
-                .1
-                .is_none()
-        );
-        let _ = std::fs::remove_file(std::env::temp_dir().join("swen-ok.db"));
+    }
+
+    #[test]
+    fn a_usable_database_opens_without_a_problem() {
+        let path = temp_path("ok");
+        assert!(Store::open_or_memory(&path).1.is_none());
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn a_table_with_the_wrong_columns_counts_as_unusable() {
+        let path = temp_path("columns");
+        let connection = Connection::open(&path).unwrap();
+        connection
+            .execute_batch("CREATE TABLE stories (only_this TEXT)")
+            .unwrap();
+        drop(connection);
+        let bytes = std::fs::read(&path).unwrap();
+        let (_, problem) = fallback(&path, &bytes);
+        assert!(problem.is_some());
+    }
+
+    #[test]
+    fn the_memory_store_does_not_write_digests_by_itself() {
+        let path = temp_path("auto");
+        let (store, problem) = fallback(&path, b"not a database at all, not at all");
+        assert!(problem.is_some());
+        assert_eq!(store.setting("auto_digest").unwrap().as_deref(), Some("no"));
     }
 
     #[test]
