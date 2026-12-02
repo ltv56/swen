@@ -19,6 +19,7 @@ const PROMPT: &str = include_str!("../prompts/digest.md");
 const TIMEOUT: Duration = Duration::from_secs(180);
 const MAX_AGE_SECS: i64 = 36 * 3600;
 const MAX_INPUT_SUMMARY_CHARS: usize = 200;
+const MAX_INPUT_TITLE_CHARS: usize = 300;
 const MAX_CARDS: usize = 10;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
@@ -114,7 +115,9 @@ fn request(stories: &[Story]) -> Value {
         .zip(1..)
         .map(|(s, number)| {
             let text: String = s.summary.chars().take(MAX_INPUT_SUMMARY_CHARS).collect();
-            format!("{number}. [{}] {} | {text}", s.source, s.title)
+            let title: String = s.title.chars().take(MAX_INPUT_TITLE_CHARS).collect();
+            let source: String = s.source.chars().take(MAX_INPUT_TITLE_CHARS).collect();
+            format!("{number}. [{source}] {title} | {text}")
         })
         .collect();
     json!({
@@ -189,7 +192,8 @@ struct Reply {
 struct Entry {
     title: String,
     summary: String,
-    ids: Vec<i64>,
+    // any JSON, so that bad ids do not spoil the whole reply
+    ids: Value,
     // any JSON, so that a bad one does not spoil the whole reply
     status: Value,
 }
@@ -215,9 +219,11 @@ fn cards(reply: &str, stories: &[Story]) -> Result<Vec<Card>, String> {
             let mut names = HashSet::new();
             let sources: Vec<_> = entry
                 .ids
-                .iter()
-                .filter_map(|&id| {
-                    let index = usize::try_from(id).ok()?.checked_sub(1)?;
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|id| {
+                    let index = usize::try_from(id.as_i64()?).ok()?.checked_sub(1)?;
                     let story = stories.get(index)?;
                     (used.insert(index) && names.insert(&story.source)).then(|| Source {
                         name: story.source.clone(),
@@ -315,6 +321,37 @@ mod tests {
         assert_eq!(titles, ["first", "second"]);
         assert_eq!(links(&cards[0]), ["a"]);
         assert_eq!(links(&cards[1]), ["b"]);
+    }
+
+    #[test]
+    fn a_bad_number_does_not_spoil_the_reply() {
+        let mut story = entry("T", &[]);
+        story["ids"] = json!(["x", null, 1.5, 2]);
+        let cards = read(vec![story]).unwrap();
+        assert_eq!(links(&cards[0]), ["b"]);
+    }
+
+    #[test]
+    fn ids_that_are_not_a_list_leave_the_other_entries_alone() {
+        for bad in [json!(null), json!({"a": 1}), json!(2)] {
+            let mut broken = entry("broken", &[]);
+            broken["ids"] = bad;
+            let cards = read(vec![broken, entry("ok", &[1])]).unwrap();
+            assert_eq!(cards.len(), 1);
+            assert_eq!(cards[0].title, "ok");
+        }
+    }
+
+    #[test]
+    fn a_long_headline_is_cut_before_it_is_sent() {
+        let mut long = story("a", "BBC", Some(1));
+        long.title = "x".repeat(100_000);
+        let body = request(&[long]);
+        let sent = body["messages"][1]["content"].as_str().unwrap();
+        assert_eq!(
+            sent,
+            format!("1. [BBC] {} | ", "x".repeat(MAX_INPUT_TITLE_CHARS))
+        );
     }
 
     #[test]
