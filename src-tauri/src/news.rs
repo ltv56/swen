@@ -1,14 +1,34 @@
+use std::collections::HashSet;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::State;
 
-use crate::db::Store;
-use crate::feed::{self, Feed, Story};
+use crate::db::{SavedItem, Store};
+use crate::feed::{self, Feed, Kind, Story};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 const MAX_BODY_BYTES: usize = 10 * 1024 * 1024;
+const DISABLED_FEEDS: &str = "disabled_feeds";
+const CUSTOM_FEEDS: &str = "custom_feeds";
+const THEME_SETTING: &str = "theme";
+
+#[derive(Serialize)]
+pub struct FeedInfo {
+    pub id: String,
+    pub name: String,
+    pub url: String,
+    pub enabled: bool,
+    pub custom: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone)]
+struct CustomFeed {
+    id: String,
+    name: String,
+    url: String,
+}
 
 #[derive(Serialize)]
 pub struct News {
@@ -20,8 +40,191 @@ pub struct News {
 
 type FeedResult = (Feed, Result<Vec<Story>, String>);
 
-fn configured_feeds() -> Result<Vec<Feed>, String> {
+fn bundled_feeds() -> Result<Vec<Feed>, String> {
     serde_json::from_str(include_str!("../../feeds.json")).map_err(|e| e.to_string())
+}
+
+fn disabled_feed_ids(store: &Store) -> Result<HashSet<String>, String> {
+    let Some(raw) = store.setting(DISABLED_FEEDS)? else {
+        return Ok(HashSet::new());
+    };
+    Ok(serde_json::from_str(&raw).unwrap_or_default())
+}
+
+fn custom_feeds(store: &Store) -> Result<Vec<CustomFeed>, String> {
+    let Some(raw) = store.setting(CUSTOM_FEEDS)? else {
+        return Ok(Vec::new());
+    };
+    Ok(serde_json::from_str(&raw).unwrap_or_default())
+}
+
+fn active_feeds(store: &Store) -> Result<Vec<Feed>, String> {
+    let disabled = disabled_feed_ids(store)?;
+    let mut list: Vec<Feed> = bundled_feeds()?
+        .into_iter()
+        .filter(|f| !disabled.contains(&f.id))
+        .collect();
+    for custom in custom_feeds(store)? {
+        if !disabled.contains(&custom.id) {
+            list.push(Feed {
+                id: custom.id,
+                name: custom.name,
+                kind: Kind::Official,
+                url: custom.url,
+                host: None,
+            });
+        }
+    }
+    Ok(list)
+}
+
+#[tauri::command]
+pub fn feeds(store: State<'_, Mutex<Store>>) -> Result<Vec<FeedInfo>, String> {
+    let store = lock(&store)?;
+    let disabled = disabled_feed_ids(&store)?;
+    let mut out: Vec<FeedInfo> = bundled_feeds()?
+        .into_iter()
+        .map(|f| FeedInfo {
+            enabled: !disabled.contains(&f.id),
+            id: f.id,
+            name: f.name,
+            url: f.url,
+            custom: false,
+        })
+        .collect();
+    for c in custom_feeds(&store)? {
+        out.push(FeedInfo {
+            enabled: !disabled.contains(&c.id),
+            id: c.id,
+            name: c.name,
+            url: c.url,
+            custom: true,
+        });
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub fn set_feed_enabled(
+    id: String,
+    enabled: bool,
+    store: State<'_, Mutex<Store>>,
+) -> Result<(), String> {
+    let mut store = lock(&store)?;
+    let mut disabled = disabled_feed_ids(&store)?;
+    if enabled {
+        disabled.remove(&id);
+    } else {
+        disabled.insert(id);
+    }
+    let json = serde_json::to_string(&disabled).map_err(|e| e.to_string())?;
+    store.set_setting(DISABLED_FEEDS, &json)
+}
+
+#[tauri::command]
+pub fn add_custom_feed(
+    name: String,
+    url: String,
+    store: State<'_, Mutex<Store>>,
+) -> Result<FeedInfo, String> {
+    let name = name.trim().to_string();
+    let url = url.trim().to_string();
+    if name.is_empty() {
+        return Err("Enter a feed name".into());
+    }
+    if !feed::is_https_url(&url) {
+        return Err("Feed URL must start with https://".into());
+    }
+    let mut store = lock(&store)?;
+    let mut list = custom_feeds(&store)?;
+    if list.iter().any(|c| c.url == url) {
+        return Err("This feed URL is already added".into());
+    }
+    let slug: String = name
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
+        .collect();
+    let id = format!("custom-{}-{}", slug.trim_matches('-'), unix_now()?);
+    let entry = CustomFeed {
+        id: id.clone(),
+        name: name.clone(),
+        url: url.clone(),
+    };
+    list.push(entry);
+    let json = serde_json::to_string(&list).map_err(|e| e.to_string())?;
+    store.set_setting(CUSTOM_FEEDS, &json)?;
+    Ok(FeedInfo {
+        id,
+        name,
+        url,
+        enabled: true,
+        custom: true,
+    })
+}
+
+#[tauri::command]
+pub fn remove_custom_feed(id: String, store: State<'_, Mutex<Store>>) -> Result<(), String> {
+    let mut store = lock(&store)?;
+    let mut list = custom_feeds(&store)?;
+    list.retain(|c| c.id != id);
+    let json = serde_json::to_string(&list).map_err(|e| e.to_string())?;
+    store.set_setting(CUSTOM_FEEDS, &json)?;
+    let mut disabled = disabled_feed_ids(&store)?;
+    disabled.remove(&id);
+    let djson = serde_json::to_string(&disabled).map_err(|e| e.to_string())?;
+    store.set_setting(DISABLED_FEEDS, &djson)
+}
+
+#[tauri::command]
+pub fn mark_read(link: String, store: State<'_, Mutex<Store>>) -> Result<(), String> {
+    lock(&store)?.mark_read(&link, unix_now()?)
+}
+
+#[tauri::command]
+pub fn read_links(store: State<'_, Mutex<Store>>) -> Result<Vec<String>, String> {
+    lock(&store)?.read_links()
+}
+
+#[tauri::command]
+pub fn saved_items(store: State<'_, Mutex<Store>>) -> Result<Vec<SavedItem>, String> {
+    lock(&store)?.saved_items()
+}
+
+#[tauri::command]
+pub fn toggle_saved(
+    link: String,
+    title: String,
+    summary: String,
+    source: String,
+    image: Option<String>,
+    store: State<'_, Mutex<Store>>,
+) -> Result<bool, String> {
+    let item = SavedItem {
+        link,
+        title,
+        summary,
+        source,
+        image: image.filter(|u| feed::is_https_url(u)),
+        saved_at: unix_now()?,
+    };
+    lock(&store)?.toggle_saved(&item)
+}
+
+#[tauri::command]
+pub fn theme(store: State<'_, Mutex<Store>>) -> Result<String, String> {
+    Ok(lock(&store)?
+        .setting(THEME_SETTING)?
+        .filter(|v| v == "light" || v == "dark")
+        .unwrap_or_else(|| "dark".into()))
+}
+
+#[tauri::command]
+pub fn set_theme(theme: String, store: State<'_, Mutex<Store>>) -> Result<(), String> {
+    if theme != "dark" && theme != "light" {
+        return Err("theme must be dark or light".into());
+    }
+    lock(&store)?.set_setting(THEME_SETTING, &theme)
 }
 
 fn append(body: &mut Vec<u8>, chunk: &[u8]) -> Result<(), String> {
@@ -45,7 +248,11 @@ pub fn saved_stories(store: State<'_, Mutex<Store>>) -> Result<Vec<Story>, Strin
 /// Loads every feed, saves the results and returns all saved stories.
 #[tauri::command]
 pub async fn refresh(store: State<'_, Mutex<Store>>) -> Result<News, String> {
-    let results = fetch_all(configured_feeds()?).await?;
+    let feeds = {
+        let guard = lock(&store)?;
+        active_feeds(&guard)?
+    };
+    let results = fetch_all(feeds).await?;
     save(&mut *lock(&store)?, results)
 }
 
@@ -98,7 +305,7 @@ pub(crate) fn unix_now() -> Result<i64, String> {
 /// The configured feeds, loaded into an empty store.
 #[cfg(test)]
 pub(crate) async fn load_all() -> Result<Vec<Story>, String> {
-    let results = fetch_all(configured_feeds()?).await?;
+    let results = fetch_all(bundled_feeds()?).await?;
     let mut store = Store::new(rusqlite::Connection::open_in_memory().map_err(|e| e.to_string())?)?;
     Ok(save(&mut store, results)?.stories)
 }
@@ -144,11 +351,13 @@ mod tests {
             links
                 .iter()
                 .map(|link| Story {
+                    feed: id.into(),
                     title: "t".into(),
                     link: link.to_string(),
                     summary: String::new(),
                     source: id.into(),
                     published: None,
+                    image: None,
                 })
                 .collect()
         });
@@ -179,7 +388,7 @@ mod tests {
 
     #[test]
     fn the_bundled_feed_list_is_valid() {
-        let feeds = configured_feeds().unwrap();
+        let feeds = bundled_feeds().unwrap();
         assert!(!feeds.is_empty());
         // stories are saved under the id
         let ids: std::collections::HashSet<_> = feeds.iter().map(|f| &f.id).collect();
@@ -197,8 +406,7 @@ mod tests {
     #[test]
     #[ignore = "needs the network"]
     fn loads_the_configured_feeds() {
-        let results =
-            tauri::async_runtime::block_on(fetch_all(configured_feeds().unwrap())).unwrap();
+        let results = tauri::async_runtime::block_on(fetch_all(bundled_feeds().unwrap())).unwrap();
         let mut store = Store::new(Connection::open_in_memory().unwrap()).unwrap();
         let news = save(&mut store, results).unwrap();
         println!("{} stories, failed: {:?}", news.stories.len(), news.failed);

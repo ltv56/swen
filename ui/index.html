@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -8,17 +8,32 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header class="bar">
-    <b class="logo">swen</b>
-    <button class="tab" id="today-tab" type="button" aria-current="page">Today</button>
-    <time class="date" id="date"></time>
-    <button class="button" id="refresh" type="button">Refresh</button>
-    <button class="gear" id="settings-tab" type="button" title="Settings" aria-label="Settings">
-      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+  <div class="drag-strip" id="drag-strip" title="Drag window"></div>
+
+  <nav class="corner-left" aria-label="Views">
+    <button class="seg-btn" id="today-tab" type="button" aria-current="page">Today</button>
+    <button class="seg-btn" id="all-tab" type="button">All sources</button>
+    <button class="seg-btn" id="saved-tab" type="button">Saved <span class="pill-count" id="saved-count" hidden></span></button>
+  </nav>
+
+  <div class="corner-tools">
+    <button class="icon-btn" id="refresh" type="button" title="Refresh" aria-label="Refresh">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
+    </button>
+    <button class="icon-btn" id="settings-tab" type="button" title="Settings" aria-label="Settings">
+      <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
       <span class="dot" id="settings-dot" hidden></span>
     </button>
-  </header>
-  <main id="today">
+    <span class="tool-sep" aria-hidden="true"></span>
+    <button class="icon-btn win-btn" id="win-min" type="button" title="Minimize" aria-label="Minimize">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+    </button>
+    <button class="icon-btn win-btn win-close" id="win-close" type="button" title="Close" aria-label="Close">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/></svg>
+    </button>
+  </div>
+
+  <div class="banners" id="banners">
     <div class="warning" id="key-warning" hidden>
       <span><strong>No daily digest yet.</strong> Add a DeepSeek API key in Settings.</span>
       <button class="button" id="open-settings" type="button">Open Settings</button>
@@ -31,17 +46,72 @@
       <span><strong>Your saved data could not be opened.</strong> Stories, the digest and settings are kept only until swen quits. The file is untouched. <span id="store-detail"></span></span>
     </div>
     <p class="note" id="status" role="status">Loading…</p>
-    <ol class="stories" id="stories"></ol>
+  </div>
+
+  <main id="today" class="deck-stage">
+    <div class="stage-bg" id="stage-bg" hidden>
+      <img class="stage-bg-img" id="stage-bg-img" alt="">
+    </div>
+    <div class="history-bar" id="history-bar" hidden>
+      <button class="mini-btn" id="digest-older" type="button" title="Older digest" aria-label="Older digest">‹</button>
+      <span id="digest-date-label"></span>
+      <button class="mini-btn" id="digest-newer" type="button" title="Newer digest" aria-label="Newer digest">›</button>
+    </div>
+    <button class="side-arrow edge-prev" id="deck-prev" type="button" aria-label="Previous story" title="Previous (←)" hidden>
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+    </button>
+    <button class="side-arrow edge-next" id="deck-next" type="button" aria-label="Next story" title="Next (→)" hidden>
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+    </button>
+    <div class="deck-row" id="deck-row" hidden>
+      <article class="deck-card stage-card" id="deck-card"></article>
+    </div>
+    <div class="stage-bottom" id="stage-bottom" hidden>
+      <div class="dots" id="deck-dots"></div>
+      <p class="hint" id="deck-hint">← → or Space · S save · O open</p>
+    </div>
   </main>
+
+  <main id="all-sources" class="list-stage" hidden>
+    <div class="list-controls">
+      <div class="search-row">
+        <input class="input" id="all-search" type="search" placeholder="Filter headlines…" aria-label="Filter headlines">
+        <span class="count-note" id="all-count"></span>
+        <button class="button primary" id="all-as-deck" type="button">Read as deck</button>
+      </div>
+      <div class="chips" id="feed-chips"></div>
+    </div>
+    <ul class="airy-list" id="all-list"></ul>
+  </main>
+
+  <main id="saved" class="list-stage" hidden>
+    <div class="saved-head">
+      <h2>Saved for later</h2>
+      <span class="count-note" id="saved-note"></span>
+    </div>
+    <ul class="airy-list" id="saved-list"></ul>
+  </main>
+
   <main class="settings" id="settings" hidden>
-    <h2>DeepSeek API key <span class="state" id="key-state" hidden></span></h2>
-    <p>Needed to write the daily digest.</p>
-    <form id="key-form">
-      <input id="key" type="password" autocomplete="off" aria-label="DeepSeek API key">
-      <button class="button primary" id="save-key" type="submit">Save</button>
-    </form>
-    <p class="error" id="key-error" role="alert" hidden></p>
-    <p>Saved in Windows Credential Manager.</p>
+    <fieldset id="appearance">
+      <legend>Appearance</legend>
+      <div class="radio-row">
+        <label><input type="radio" name="theme" value="dark"> Dark</label>
+        <label><input type="radio" name="theme" value="light"> Light</label>
+      </div>
+    </fieldset>
+    <p class="error" id="theme-error" role="alert" hidden></p>
+
+    <fieldset>
+      <legend>DeepSeek API key <span class="state" id="key-state" hidden></span></legend>
+      <p>Needed to write the daily digest. Saved in Windows Credential Manager.</p>
+      <form id="key-form">
+        <input class="input" id="key" type="password" autocomplete="off" aria-label="DeepSeek API key">
+        <button class="button primary" id="save-key" type="submit">Save</button>
+      </form>
+      <p class="error" id="key-error" role="alert" hidden></p>
+    </fieldset>
+
     <fieldset id="close-choice">
       <legend>When I close the window</legend>
       <label><input type="radio" name="close" value="ask"> Ask every time</label>
@@ -49,19 +119,46 @@
       <label><input type="radio" name="close" value="quit"> Quit swen</label>
     </fieldset>
     <p class="error" id="close-error" role="alert" hidden></p>
+
     <fieldset id="startup">
       <legend>Startup</legend>
       <label><input type="checkbox" id="start-with-windows" disabled> Start swen when Windows starts</label>
       <label class="indent"><input type="checkbox" id="start-hidden" disabled> Start hidden in the tray</label>
     </fieldset>
     <p class="error" id="startup-error" role="alert" hidden></p>
+
     <fieldset id="daily-digest">
       <legend>Daily digest</legend>
       <label><input type="checkbox" id="auto-digest" disabled> Write it automatically from 07:00</label>
       <p class="indent">Tries again at 08:00, 12:00 and 19:00 if it fails. Each digest is a paid request.</p>
     </fieldset>
     <p class="error" id="digest-error" role="alert" hidden></p>
+
+    <fieldset id="sources-fieldset">
+      <legend>Sources (RSS)</legend>
+      <p>Toggle built-in feeds or add your own HTTPS RSS/Atom feed. Changes take effect on next Refresh.</p>
+      <ul class="feed-manage" id="feed-manage"></ul>
+      <form id="add-feed-form" class="add-feed-form">
+        <input class="input" id="feed-name" type="text" placeholder="Feed name" aria-label="Feed name">
+        <input class="input" id="feed-url" type="url" placeholder="https://example.com/feed.xml" aria-label="Feed URL">
+        <button class="button primary" id="add-feed-btn" type="submit">Add</button>
+      </form>
+      <p class="error" id="feeds-error" role="alert" hidden></p>
+    </fieldset>
   </main>
+
+  <div class="overlay" id="focus-popup" hidden>
+    <div class="deck-row" id="popup-row">
+      <button class="side-arrow" id="pop-prev" type="button" aria-label="Previous story" title="Previous (←)">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+      </button>
+      <article class="deck-card" id="pop-card"></article>
+      <button class="side-arrow" id="pop-next" type="button" aria-label="Next story" title="Next (→)">
+        <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
+      </button>
+    </div>
+  </div>
+
   <dialog class="ask" id="close-dialog" aria-labelledby="close-title">
     <h2 id="close-title">Keep swen running?</h2>
     <p>In the tray, swen can write your digest every morning.</p>
@@ -71,6 +168,7 @@
       <button class="button primary" id="keep-running" type="button" autofocus>Keep running</button>
     </div>
   </dialog>
+
   <script src="close.js" defer></script>
   <script src="schedule.js" defer></script>
   <script src="settings.js" defer></script>

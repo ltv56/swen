@@ -53,8 +53,20 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             news::saved_stories,
             news::refresh,
+            news::feeds,
+            news::set_feed_enabled,
+            news::add_custom_feed,
+            news::remove_custom_feed,
+            news::mark_read,
+            news::read_links,
+            news::saved_items,
+            news::toggle_saved,
+            news::theme,
+            news::set_theme,
             db::store_problem,
             digest::saved_digest,
+            digest::saved_digests,
+            digest::fill_digest_images,
             digest::make_digest,
             key::has_key,
             key::set_key,
@@ -67,7 +79,10 @@ fn main() {
             startup::set_start_hidden,
             schedule::auto_digest,
             schedule::set_auto_digest,
-            tray::window_shown
+            tray::window_shown,
+            tray::start_dragging,
+            tray::minimize_window,
+            tray::request_close
         ])
         .run(tauri::generate_context!())
         .expect("failed to start swen");
