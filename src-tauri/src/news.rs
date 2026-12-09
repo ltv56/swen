@@ -281,13 +281,17 @@ async fn fetch_all(feeds: Vec<Feed>) -> Result<Vec<FeedResult>, String> {
     Ok(results)
 }
 
+async fn get(client: &reqwest::Client, url: &str) -> reqwest::Result<reqwest::Response> {
+    client.get(url).send().await?.error_for_status()
+}
+
 async fn fetch(client: &reqwest::Client, feed: &Feed) -> Result<Vec<Story>, String> {
-    let mut response = client
-        .get(&feed.url)
-        .send()
-        .await
-        .and_then(reqwest::Response::error_for_status)
-        .map_err(|e| e.to_string())?;
+    let mut response = match get(client, &feed.url).await {
+        // small hosts (hnrss.org) time out now and then, one more try is enough
+        Err(error) if error.is_timeout() || error.is_connect() => get(client, &feed.url).await,
+        other => other,
+    }
+    .map_err(|e| e.to_string())?;
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(|e| e.to_string())? {
         append(&mut body, &chunk)?;
