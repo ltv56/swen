@@ -11,6 +11,13 @@ use crate::schedule::SETTING as AUTO_DIGEST;
 const MAX_DIGEST_HISTORY: usize = 14;
 const MAX_READ_LINKS: usize = 1000;
 
+/// What the story's own page says about itself: a photo and a line of text.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Default)]
+pub struct Preview {
+    pub image: Option<String>,
+    pub description: String,
+}
+
 #[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 pub struct SavedItem {
     pub link: String,
@@ -100,6 +107,12 @@ impl Store {
                     source TEXT NOT NULL,
                     image TEXT,
                     saved_at INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS previews (
+                    link TEXT PRIMARY KEY,
+                    image TEXT,
+                    description TEXT NOT NULL,
+                    fetched_at INTEGER NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS settings (
                     name TEXT PRIMARY KEY,
@@ -274,6 +287,37 @@ impl Store {
         Ok(true)
     }
 
+    /// The saved preview and when it was fetched.
+    pub fn preview(&self, link: &str) -> Result<Option<(Preview, i64)>, String> {
+        self.0
+            .query_row(
+                "SELECT image, description, fetched_at FROM previews WHERE link = ?1",
+                [link],
+                |row| {
+                    Ok((
+                        Preview {
+                            image: row.get(0)?,
+                            description: row.get(1)?,
+                        },
+                        row.get(2)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(text)
+    }
+
+    pub fn save_preview(&mut self, link: &str, preview: &Preview, now: i64) -> Result<(), String> {
+        self.0
+            .execute(
+                "INSERT OR REPLACE INTO previews (link, image, description, fetched_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![link, preview.image, preview.description, now],
+            )
+            .map_err(text)?;
+        Ok(())
+    }
+
     pub fn set_setting(&mut self, name: &str, value: &str) -> Result<(), String> {
         self.0
             .execute(
@@ -363,6 +407,32 @@ mod tests {
 
     fn store() -> Store {
         Store::new(Connection::open_in_memory().unwrap()).unwrap()
+    }
+
+    #[test]
+    fn a_preview_is_kept_by_link_and_replaced_on_save() {
+        let mut store = store();
+        assert_eq!(store.preview("https://a.example/1").unwrap(), None);
+        let first = Preview {
+            image: Some("https://cdn.example.com/a.jpg".into()),
+            description: "About it".into(),
+        };
+        store
+            .save_preview("https://a.example/1", &first, 100)
+            .unwrap();
+        assert_eq!(
+            store.preview("https://a.example/1").unwrap(),
+            Some((first.clone(), 100))
+        );
+        let empty = Preview::default();
+        store
+            .save_preview("https://a.example/1", &empty, 200)
+            .unwrap();
+        assert_eq!(
+            store.preview("https://a.example/1").unwrap(),
+            Some((empty, 200))
+        );
+        assert_eq!(store.preview("https://a.example/2").unwrap(), None);
     }
 
     fn story(link: &str, published: Option<i64>) -> Story {

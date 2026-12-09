@@ -64,9 +64,12 @@ let readLinks = new Set();
 let savedItems = [];
 let savedLinkSet = new Set();
 
-// Popup state
+// Popup & Reader state
 let popupItems = [];
 let popupIdx = -1;
+let readerUrl = '';
+let readerOpen = false;
+let lastWheelAt = 0;
 
 // Refresh / schedule state
 let feedNote = '';
@@ -105,23 +108,27 @@ function todayCards() {
   }
   return rawStories.map((s) => ({
     title: s.title,
-    summary: s.summary,
+    summary: subtitleOf(s),
     sources: [{ name: s.source, link: s.link }],
     status: null,
-    image: s.image ?? null,
+    image: imageOf(s),
     eyebrow: s.published ? `${s.source} · ${formatAge(s.published)}` : s.source,
     primaryLink: s.link,
     primarySource: s.source,
   }));
 }
 
+let statusTimer = null;
 function showStatus(message, isError = false) {
   statusNote.textContent = message;
   statusNote.classList.toggle('error', isError);
   statusNote.hidden = !message;
+  clearTimeout(statusTimer);
+  // an error is a toast: it goes away by itself
+  if (message && isError) statusTimer = setTimeout(() => { statusNote.hidden = true; }, 7000);
 }
 
-async function openLink(link) {
+async function openExternal(link) {
   if (!link) return;
   try {
     await invoke('open_link', { link });
@@ -129,6 +136,91 @@ async function openLink(link) {
   } catch (error) {
     showStatus(`Could not open the link: ${error}`, true);
   }
+}
+
+// "Open here" is a browser window inside the app that remembers logins and checks
+function readerButtons(url, title) {
+  const row = element('div', '', 'reader-actions');
+  const here = element('button', 'Open here', 'button primary');
+  here.type = 'button';
+  here.addEventListener('click', () =>
+    invoke('open_in_app', { url, title: title || '' }).catch((error) => showStatus(`Could not open the page: ${error}`, true)),
+  );
+  const outside = element('button', 'Open in browser ↗', 'button');
+  outside.type = 'button';
+  outside.addEventListener('click', () => openExternal(url));
+  row.append(here, outside);
+  return row;
+}
+
+async function openReader(name, link, fallbackTitle = '', fallbackImage = null) {
+  if (!link) return;
+  readerUrl = link;
+  readerOpen = true;
+  markLinkRead(link);
+
+  const overlay = byId('reader-overlay');
+  const body = byId('reader-body');
+  byId('reader-source').textContent = name || 'Article';
+  overlay.hidden = false;
+
+  const loading = element('div', '', 'reader-status');
+  loading.append(element('p', 'Loading article…'));
+  body.replaceChildren(loading);
+  body.scrollTop = 0;
+
+  try {
+    const article = await invoke('fetch_article', { url: link });
+    if (!readerOpen || readerUrl !== link) return;
+    body.replaceChildren();
+    const coverUrl = article.image || fallbackImage;
+    if (coverUrl) {
+      const img = document.createElement('img');
+      img.className = 'reader-cover';
+      img.src = coverUrl;
+      img.alt = '';
+      img.addEventListener('error', () => img.remove());
+      body.append(img);
+    }
+    const title = article.title || fallbackTitle;
+    if (title) body.append(element('h1', title, 'reader-title'));
+
+    if (article.blocks.filter((block) => block.kind === 'text').length >= 2) {
+      for (const block of article.blocks) {
+        if (block.kind === 'image') {
+          const img = document.createElement('img');
+          img.className = 'reader-figure';
+          img.src = block.src;
+          img.alt = block.alt;
+          img.loading = 'lazy';
+          img.addEventListener('error', () => img.remove());
+          body.append(img);
+        } else {
+          body.append(element('p', block.text));
+        }
+      }
+    } else {
+      const box = element('div', '', 'reader-status');
+      box.append(element('p', 'Full article text is not available in Reader View for this publisher.'));
+      box.append(
+        element('p', 'The site may block automated readers or ask you to sign in. Open it here and the check or login is remembered.'),
+        readerButtons(article.url || link, title),
+      );
+      body.append(box);
+    }
+  } catch (error) {
+    if (!readerOpen || readerUrl !== link) return;
+    const box = element('div', '', 'reader-status');
+    box.append(element('p', `Could not load in-app reader: ${error}`));
+    box.append(readerButtons(link, fallbackTitle));
+    body.replaceChildren(box);
+  }
+}
+
+function closeReader() {
+  readerOpen = false;
+  readerUrl = '';
+  byId('reader-overlay').hidden = true;
 }
 
 async function markLinkRead(link) {
@@ -227,16 +319,16 @@ function renderCardInto(container, card, pos, total, { closable = false, onClose
   const body = element('div', '', 'deck-body');
   const eyebrow = element('div', '', 'eyebrow');
   eyebrow.append(element('span', card.eyebrow));
-  const right = element('span', '', 'eyebrow-right');
-  right.append(element('span', `${pad2(pos + 1)} / ${pad2(total)}`, 'counter'));
   if (closable) {
+    const right = element('span', '', 'eyebrow-right');
+    right.append(element('span', `${pad2(pos + 1)} / ${pad2(total)}`, 'counter'));
     const x = element('button', '×', 'close-x');
     x.type = 'button';
     x.setAttribute('aria-label', 'Close');
     x.addEventListener('click', onClose);
     right.append(x);
+    eyebrow.append(right);
   }
-  eyebrow.append(right);
   body.append(eyebrow);
 
   const heading = element('h1', card.title, 'card-title');
@@ -252,18 +344,22 @@ function renderCardInto(container, card, pos, total, { closable = false, onClose
   const footer = element('div', '', 'card-footer');
   const sourcesWrap = element('div', '', 'sources');
   for (const src of card.sources) {
-    const btn = element('button', `${src.name} ↗`, 'source');
+    const btn = element('button', `${src.name}`, 'source');
     btn.type = 'button';
-    btn.title = src.link;
-    btn.addEventListener('click', () => openLink(src.link));
+    btn.title = `Read ${src.name} in app`;
+    btn.addEventListener('click', () => openReader(src.name, src.link, card.title, card.image));
     sourcesWrap.append(btn);
   }
   footer.append(sourcesWrap);
 
   const isSaved = savedLinkSet.has(card.primaryLink);
-  const saveBtn = element('button', isSaved ? 'Saved ✓' : 'Save', 'save-btn');
+  const saveBtn = element('button', '', 'save-btn');
   saveBtn.type = 'button';
   saveBtn.setAttribute('aria-pressed', String(isSaved));
+  saveBtn.setAttribute('aria-label', isSaved ? 'Remove from saved' : 'Save');
+  saveBtn.title = isSaved ? 'Saved (S)' : 'Save (S)';
+  saveBtn.innerHTML =
+    '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></svg>';
   saveBtn.addEventListener('click', () => toggleSavedCard(card));
   footer.append(saveBtn);
 
@@ -285,76 +381,211 @@ function renderHistoryBar() {
   byId('digest-newer').disabled = digestIdx <= 0;
 }
 
-const preloaded = new Set();
-function preloadImages(cards) {
-  for (const c of cards) {
-    if (c.image && !preloaded.has(c.image)) {
-      preloaded.add(c.image);
-      const img = new Image();
-      img.src = c.image;
-    }
+// Each photo is fetched and decoded once, so showing it later costs nothing.
+const warmed = new Map();
+function warm(url) {
+  if (!url) return Promise.resolve(false);
+  if (!warmed.has(url)) {
+    const img = new Image();
+    img.decoding = 'async';
+    img.src = url;
+    warmed.set(
+      url,
+      img.decode().then(
+        () => true,
+        () => {
+          warmed.delete(url);
+          return false;
+        },
+      ),
+    );
+  }
+  return warmed.get(url);
+}
+
+// the story on screen and its neighbours first, the rest one at a time after that
+function preloadImages(cards, at) {
+  const near = [at, at + 1, at - 1, at + 2].map((i) => cards[i]?.image);
+  near.forEach(warm);
+  const rest = cards.map((c) => c.image).filter((u) => u && !near.includes(u));
+  rest.reduce((chain, url) => chain.then(() => warm(url)), Promise.all(near.map(warm)));
+}
+
+// Photo behind the page: one layer for Today, one for All sources and Saved.
+function photoLayer(stageId, bgId, imgId) {
+  return { stageId, bgId, imgId, token: 0, url: null };
+}
+const todayPhoto = photoLayer('today', 'stage-bg', 'stage-bg-img');
+const listPhoto = photoLayer(null, 'list-bg', 'list-bg-img');
+
+async function setPhoto(layer, url, page) {
+  const token = ++layer.token;
+  const stage = layer.stageId ? byId(layer.stageId) : null;
+  const bg = byId(layer.bgId);
+  const img = byId(layer.imgId);
+  const hide = () => {
+    layer.url = null;
+    bg.hidden = true;
+    stage?.classList.add('no-photo');
+    if (!document.querySelector('.stage-bg:not([hidden])')) document.body.classList.remove('has-photo');
+  };
+  if (!url || currentPage !== page) {
+    hide();
+    return;
+  }
+  // the old photo stays up until the new one is decoded: no blank flash
+  const ok = await warm(url);
+  if (token !== layer.token || currentPage !== page) return;
+  if (!ok) {
+    hide();
+    return;
+  }
+  const changed = layer.url !== null && layer.url !== url;
+  img.src = url;
+  layer.url = url;
+  bg.hidden = false;
+  document.body.classList.add('has-photo');
+  stage?.classList.remove('no-photo');
+  if (changed && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    img.animate(
+      [
+        { opacity: 0.3, transform: 'scale(1.04)' },
+        { opacity: 1, transform: 'scale(1)' },
+      ],
+      { duration: 520, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' },
+    );
   }
 }
 
-function setStagePhoto(url) {
-  const stage = byId('today');
-  const bg = byId('stage-bg');
-  const img = byId('stage-bg-img');
-  if (!url || currentPage !== 'today') {
-    bg.hidden = true;
-    document.body.classList.remove('has-photo');
-    stage.classList.add('no-photo');
-    return;
+const setStagePhoto = (url) => setPhoto(todayPhoto, url, 'today');
+// the list layer covers the whole window, so only the list pages may show it
+// (saving a story on Today redraws Saved in the background)
+const setListPhoto = (url) =>
+  setPhoto(listPhoto, currentPage === 'all' || currentPage === 'saved' ? url : null, currentPage);
+
+// the photo follows the row under the mouse, a little late so a quick sweep does not flicker
+let hoverTimer = null;
+function followHover(el, imageOf) {
+  el.addEventListener('mouseenter', () => {
+    clearTimeout(hoverTimer);
+    const image = typeof imageOf === 'function' ? imageOf() : imageOf;
+    if (image) hoverTimer = setTimeout(() => setListPhoto(image), 150);
+  });
+}
+
+// Feeds put their own noise in front of the text (Hacker News links, Nature's doi line)
+function cleanSummary(text) {
+  const t = (text || '').trim();
+  if (!t || /^article url:/i.test(t)) return '';
+  return t.replace(/^Nature, Published online:[^;]*;\s*doi:\S+\s*/i, '').trim();
+}
+
+// a line under the headline, unless it only repeats the headline
+function usefulLine(text, title) {
+  const squash = (t) => t.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const a = squash(text || '');
+  const b = squash(title || '');
+  if (!a || b.includes(a) || a.startsWith(b.slice(0, 40))) return '';
+  return text.trim();
+}
+
+const previews = new Map(); // link -> { image, description }, what the story's page says
+function subtitleOf(story) {
+  return (
+    usefulLine(cleanSummary(story.summary), story.title) ||
+    usefulLine(previews.get(story.link)?.description, story.title)
+  );
+}
+const imageOf = (story) => previews.get(story.link)?.image ?? story.image ?? null;
+
+// Stories without a photo or text (Google News, Reuters, ...) ask their own page once the
+// row is on screen. The answer is kept on disk, so it is a one time cost.
+let previewGen = 0;
+let previewBusy = 0;
+const previewQueue = [];
+function wantPreview(story, onDone, gen) {
+  if (!/^https?:/.test(story.link) || previews.has(story.link)) return;
+  previewQueue.push({ story, onDone, gen });
+  pumpPreviews();
+}
+function pumpPreviews() {
+  while (previewBusy < 2 && previewQueue.length) {
+    // the row seen last first: that is the one on screen
+    const { story, onDone, gen } = previewQueue.pop();
+    if ((gen !== null && gen !== previewGen) || previews.has(story.link)) continue;
+    previewBusy++;
+    invoke('story_preview', { link: story.link })
+      .then((preview) => {
+        previews.set(story.link, preview);
+        if (gen === null || gen === previewGen) onDone(preview);
+      })
+      .catch(() => previews.set(story.link, { image: null, description: '' }))
+      .finally(() => {
+        previewBusy--;
+        pumpPreviews();
+      });
   }
-  img.onload = () => {
-    if (currentPage === 'today') {
-      bg.hidden = false;
-      document.body.classList.add('has-photo');
-      stage.classList.remove('no-photo');
-    }
-  };
-  img.onerror = () => {
-    bg.hidden = true;
-    document.body.classList.remove('has-photo');
-    stage.classList.add('no-photo');
-  };
-  img.src = url;
-  if (img.complete && img.naturalWidth > 0) {
-    bg.hidden = false;
-    document.body.classList.add('has-photo');
-    stage.classList.remove('no-photo');
-  }
+}
+
+let lastFlip = { link: null, idx: -1 };
+function animateFlip(link) {
+  const prev = lastFlip;
+  lastFlip = { link, idx: deckIdx };
+  if (prev.link === link || prev.idx < 0) return;
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const dir = deckIdx >= prev.idx ? 1 : -1;
+  const ease = 'cubic-bezier(0.22, 1, 0.36, 1)';
+  const parts = byId('deck-card').querySelectorAll('.eyebrow, .card-title, .card-summary, .card-footer');
+  parts.forEach((part, i) => {
+    part.animate(
+      [
+        { opacity: 0, transform: `translateX(${dir * 22}px)` },
+        { opacity: 1, transform: 'translateX(0)' },
+      ],
+      { duration: 340, delay: i * 35, easing: ease, fill: 'backwards' },
+    );
+  });
+  // only the digits change, the block stays where it is
+  byId('deck-counter').querySelector('.counter-now')?.animate(
+    [{ opacity: 0, transform: `translateY(${dir * 6}px)` }, { opacity: 1, transform: 'translateY(0)' }],
+    { duration: 240, easing: ease },
+  );
 }
 
 function renderToday() {
   renderHistoryBar();
   const cards = todayCards();
-  preloadImages(cards);
   const row = byId('deck-row');
   const bottom = byId('stage-bottom');
   const dots = byId('deck-dots');
   const prevBtn = byId('deck-prev');
   const nextBtn = byId('deck-next');
+  const counter = byId('deck-counter');
 
   if (!cards.length) {
     row.hidden = true;
     bottom.hidden = true;
     prevBtn.hidden = true;
     nextBtn.hidden = true;
+    counter.hidden = true;
     setStagePhoto(null);
     return;
   }
 
   deckIdx = Math.max(0, Math.min(deckIdx, cards.length - 1));
   const current = cards[deckIdx];
+  preloadImages(cards, deckIdx);
   row.hidden = false;
   bottom.hidden = false;
   prevBtn.hidden = false;
   nextBtn.hidden = false;
   dots.hidden = cards.length > 20;
+  counter.replaceChildren(element('span', pad2(deckIdx + 1), 'counter-now'), ` / ${pad2(cards.length)}`);
+  counter.hidden = currentPage !== 'today';
 
   setStagePhoto(current.image);
   renderCardInto(byId('deck-card'), current, deckIdx, cards.length, { inlineCover: false });
+  animateFlip(current.primaryLink);
   prevBtn.disabled = deckIdx === 0;
   nextBtn.disabled = deckIdx === cards.length - 1;
 
@@ -425,6 +656,18 @@ function renderAllSources() {
     return;
   }
 
+  const gen = ++previewGen;
+  const seen = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        seen.unobserve(entry.target);
+        entry.target.wake?.();
+      }
+    },
+    { rootMargin: '200px 0px' },
+  );
+  setListPhoto(items.map(imageOf).find(Boolean) ?? null);
   items.forEach((s, index) => {
     const li = element('li', '', 'airy-item');
     const row = element('button', '', `airy-row${readLinks.has(s.link) ? ' read' : ''}`);
@@ -436,17 +679,39 @@ function renderAllSources() {
     meta.append(element('strong', s.source));
     const age = formatAge(s.published);
     if (age) meta.append(` · ${age}`);
-    left.append(meta);
-    row.append(left);
-
-    if (s.image) {
+    const showSub = () => {
+      const sub = subtitleOf(s);
+      if (sub && !left.querySelector('.airy-sub')) left.insertBefore(element('span', sub, 'airy-sub'), meta);
+    };
+    const showThumb = () => {
+      const src = imageOf(s);
+      if (!src || row.querySelector('.airy-thumb')) return;
       const thumb = document.createElement('img');
       thumb.className = 'airy-thumb';
-      thumb.src = s.image;
+      thumb.src = src;
       thumb.alt = '';
       thumb.loading = 'lazy';
       thumb.addEventListener('error', () => thumb.remove());
       row.append(thumb);
+    };
+    left.append(meta);
+    row.prepend(left);
+    showSub();
+    showThumb();
+    followHover(row, () => imageOf(s));
+
+    if (!imageOf(s) || !subtitleOf(s)) {
+      li.wake = () =>
+        wantPreview(
+          s,
+          () => {
+            showSub();
+            showThumb();
+            if (row.matches(':hover') && imageOf(s)) setListPhoto(imageOf(s));
+          },
+          gen,
+        );
+      seen.observe(li);
     }
 
     row.addEventListener('click', () => openStoriesPopup(items, index));
@@ -464,31 +729,31 @@ function renderSaved() {
     return;
   }
 
+  setListPhoto(savedItems.find((it) => it.image)?.image ?? null);
   savedItems.forEach((item, index) => {
-    const li = element('li', '', 'airy-item');
-    const row = element('button', '', 'airy-row');
-    row.type = 'button';
-
-    const left = element('span', '', 'airy-left');
-    left.append(element('span', item.title, 'airy-title'));
+    const li = element('li', '', 'tile');
+    const open = element('button', '', 'tile-open');
+    open.type = 'button';
+    if (item.image) {
+      const img = document.createElement('img');
+      img.className = 'tile-img';
+      img.src = item.image;
+      img.alt = '';
+      img.loading = 'lazy';
+      img.addEventListener('error', () => img.remove());
+      open.append(img);
+    }
+    const cap = element('span', '', 'tile-cap');
+    cap.append(element('span', item.title, 'tile-title'));
     const meta = element('span', '', 'airy-meta');
     meta.append(element('strong', item.source || 'Saved'));
     const age = formatAge(item.saved_at);
     if (age) meta.append(` · saved ${age}`);
-    left.append(meta);
-    row.append(left);
+    cap.append(meta);
+    open.append(cap);
+    followHover(open, item.image);
 
-    if (item.image) {
-      const thumb = document.createElement('img');
-      thumb.className = 'airy-thumb';
-      thumb.src = item.image;
-      thumb.alt = '';
-      thumb.loading = 'lazy';
-      thumb.addEventListener('error', () => thumb.remove());
-      row.append(thumb);
-    }
-
-    row.addEventListener('click', () => {
+    open.addEventListener('click', () => {
       const cards = savedItems.map((it) => ({
         title: it.title,
         summary: it.summary,
@@ -502,8 +767,12 @@ function renderSaved() {
       openCardsPopup(cards, index);
     });
 
-    const del = element('button', 'Remove', 'remove-btn');
+    const del = element('button', '', 'tile-unsave');
     del.type = 'button';
+    del.title = 'Remove from saved';
+    del.setAttribute('aria-label', 'Remove from saved');
+    del.innerHTML =
+      '<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><path d="M6 3h12a1 1 0 0 1 1 1v17l-7-4.5L5 21V4a1 1 0 0 1 1-1z"/></svg>';
     del.addEventListener('click', () =>
       toggleSavedCard({
         primaryLink: item.link,
@@ -514,7 +783,7 @@ function renderSaved() {
       })
     );
 
-    li.append(row, del);
+    li.append(open, del);
     ul.append(li);
   });
 }
@@ -522,10 +791,10 @@ function renderSaved() {
 function openStoriesPopup(stories, index) {
   const cards = stories.map((s) => ({
     title: s.title,
-    summary: s.summary,
+    summary: subtitleOf(s),
     sources: [{ name: s.source, link: s.link }],
     status: null,
-    image: s.image ?? null,
+    image: imageOf(s),
     eyebrow: s.published ? `${s.source} · ${formatAge(s.published)}` : s.source,
     primaryLink: s.link,
     primarySource: s.source,
@@ -541,9 +810,23 @@ function openCardsPopup(cards, index) {
   byId('focus-popup').hidden = false;
 }
 
+function fillFromPreview(card) {
+  const preview = previews.get(card.primaryLink);
+  if (!preview) return;
+  card.image = card.image || preview.image || null;
+  card.summary = card.summary || usefulLine(preview.description, card.title);
+}
+
 function renderPopup() {
   if (popupIdx < 0 || popupIdx >= popupItems.length) return;
   const card = popupItems[popupIdx];
+  fillFromPreview(card);
+  if ((!card.image || !card.summary) && card.primaryLink && !previews.has(card.primaryLink)) {
+    // the page tells the photo and the line; show them as soon as they come
+    wantPreview({ link: card.primaryLink, title: card.title }, () => {
+      if (popupItems[popupIdx] === card) renderPopup();
+    }, null);
+  }
   markLinkRead(card.primaryLink);
   renderCardInto(byId('pop-card'), card, popupIdx, popupItems.length, {
     closable: true,
@@ -762,6 +1045,9 @@ byId('focus-popup').addEventListener('click', (e) => {
   if (e.target.id === 'focus-popup' || e.target.id === 'popup-row') closePopup();
 });
 
+byId('reader-back').addEventListener('click', closeReader);
+byId('reader-external').addEventListener('click', () => openExternal(readerUrl));
+
 byId('all-search').addEventListener('input', renderAllSources);
 byId('all-as-deck').addEventListener('click', () => openStoriesPopup(filteredRawStories(), 0));
 refreshButton.addEventListener('click', () => update(true));
@@ -769,11 +1055,35 @@ refreshButton.addEventListener('click', () => update(true));
 window.addEventListener('page-changed', ({ detail }) => {
   currentPage = detail;
   closePopup();
-  if (detail !== 'today') setStagePhoto(null);
+  closeReader();
+  byId('deck-counter').hidden = detail !== 'today' || !todayCards().length;
+  setPhoto(todayPhoto, null, detail);
+  setPhoto(listPhoto, null, detail);
   if (detail === 'all') renderAllSources();
   if (detail === 'saved') renderSaved();
   if (detail === 'today') renderToday();
 });
+
+// Mouse wheel flipping on Today Focus Deck
+window.addEventListener('wheel', (e) => {
+  if (currentPage !== 'today' || popupIdx !== -1 || readerOpen) return;
+  if (Math.abs(e.deltaY) < 25) return;
+  const now = Date.now();
+  if (now - lastWheelAt < 260) return;
+  const cards = todayCards();
+  if (!cards.length) return;
+  if (e.deltaY > 0 && deckIdx < cards.length - 1) {
+    lastWheelAt = now;
+    deckIdx++;
+    saveDeckIndex();
+    renderToday();
+  } else if (e.deltaY < 0 && deckIdx > 0) {
+    lastWheelAt = now;
+    deckIdx--;
+    saveDeckIndex();
+    renderToday();
+  }
+}, { passive: true });
 
 window.addEventListener('feeds-changed', loadFeedMetadata);
 
@@ -789,10 +1099,11 @@ window.addEventListener('keydown', (e) => {
   if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
   if (byId('close-dialog').open) return;
 
-  if (e.key === 'Escape' && popupIdx !== -1) {
-    closePopup();
-    return;
+  if (e.key === 'Escape') {
+    if (readerOpen) { closeReader(); return; }
+    if (popupIdx !== -1) { closePopup(); return; }
   }
+  if (readerOpen) return;
 
   if (popupIdx !== -1) {
     if (e.key === 'ArrowRight' || e.key === ' ') {
@@ -804,7 +1115,8 @@ window.addEventListener('keydown', (e) => {
     } else if (e.key === 's' || e.key === 'S') {
       toggleSavedCard(popupItems[popupIdx]);
     } else if (e.key === 'o' || e.key === 'O') {
-      openLink(popupItems[popupIdx]?.primaryLink);
+      const c = popupItems[popupIdx];
+      openReader(c?.primarySource, c?.primaryLink, c?.title, c?.image);
     }
     return;
   }
@@ -822,7 +1134,8 @@ window.addEventListener('keydown', (e) => {
   } else if (e.key === 's' || e.key === 'S') {
     toggleSavedCard(cards[deckIdx]);
   } else if (e.key === 'o' || e.key === 'O') {
-    openLink(cards[deckIdx]?.primaryLink);
+    const c = cards[deckIdx];
+    openReader(c?.primarySource, c?.primaryLink, c?.title, c?.image);
   }
 });
 

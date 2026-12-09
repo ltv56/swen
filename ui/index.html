@@ -16,6 +16,8 @@
     <button class="seg-btn" id="saved-tab" type="button">Saved <span class="pill-count" id="saved-count" hidden></span></button>
   </nav>
 
+  <div class="fixed-counter" id="deck-counter" hidden></div>
+
   <div class="corner-tools">
     <button class="icon-btn" id="refresh" type="button" title="Refresh" aria-label="Refresh">
       <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>
@@ -68,9 +70,13 @@
     </div>
     <div class="stage-bottom" id="stage-bottom" hidden>
       <div class="dots" id="deck-dots"></div>
-      <p class="hint" id="deck-hint">← → or Space · S save · O open</p>
+      <p class="hint" id="deck-hint">Scroll or ← → · S save · O read</p>
     </div>
   </main>
+
+  <div class="stage-bg" id="list-bg" hidden>
+    <img class="stage-bg-img" id="list-bg-img" alt="">
+  </div>
 
   <main id="all-sources" class="list-stage" hidden>
     <div class="list-controls">
@@ -89,7 +95,7 @@
       <h2>Saved for later</h2>
       <span class="count-note" id="saved-note"></span>
     </div>
-    <ul class="airy-list" id="saved-list"></ul>
+    <ul class="tile-grid" id="saved-list"></ul>
   </main>
 
   <main class="settings" id="settings" hidden>
@@ -157,6 +163,15 @@
         <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 18 15 12 9 6"/></svg>
       </button>
     </div>
+  </div>
+
+  <div class="reader-overlay" id="reader-overlay" hidden>
+    <div class="reader-bar">
+      <button class="button" id="reader-back" type="button">← Back</button>
+      <span class="reader-source" id="reader-source"></span>
+      <button class="button" id="reader-external" type="button">Open in browser ↗</button>
+    </div>
+    <article class="reader-body" id="reader-body"></article>
   </div>
 
   <dialog class="ask" id="close-dialog" aria-labelledby="close-title">

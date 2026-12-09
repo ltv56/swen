@@ -43,6 +43,9 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     let WindowEvent::CloseRequested { api, .. } = event else {
         return;
     };
+    if !crate::browser::asks_on_close(window.label()) {
+        return;
+    }
     api.prevent_close();
     let app = window.app_handle();
     let saved = lock(&app.state::<Mutex<Store>>()).and_then(|store| remembered(&store));

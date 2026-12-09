@@ -84,9 +84,14 @@ pub fn saved_digests(store: State<'_, Mutex<Store>>) -> Result<Vec<Digest>, Stri
     lock(&store)?.digests()
 }
 
+const COVER_PARALLEL: usize = 4;
+
 /// Fills missing cover images on the latest saved digest (from saved stories or og:image).
 #[tauri::command]
-pub async fn fill_digest_images(store: State<'_, Mutex<Store>>) -> Result<Option<Digest>, String> {
+pub async fn fill_digest_images(
+    app: tauri::AppHandle,
+    store: State<'_, Mutex<Store>>,
+) -> Result<Option<Digest>, String> {
     let (mut digest, story_images) = {
         let guard = lock(&store)?;
         let Some(digest) = guard.digest()? else {
@@ -137,6 +142,38 @@ pub async fn fill_digest_images(store: State<'_, Mutex<Store>>) -> Result<Option
 
     if enrich_images(&mut digest.cards).await {
         changed = true;
+    }
+
+    // google news links have no photo of their own: open them in hidden windows, a few at a time
+    let missing: Vec<usize> = (0..digest.cards.len())
+        .filter(|&i| digest.cards[i].image.is_none())
+        .collect();
+    for batch in missing.chunks(COVER_PARALLEL) {
+        let tasks: Vec<_> = batch
+            .iter()
+            .map(|&idx| {
+                let app = app.clone();
+                let links: Vec<String> = digest.cards[idx]
+                    .sources
+                    .iter()
+                    .map(|s| s.link.clone())
+                    .collect();
+                tauri::async_runtime::spawn(async move {
+                    for link in links {
+                        if let Some(img) = crate::reader::google_cover(&app, &link).await {
+                            return (idx, Some(img));
+                        }
+                    }
+                    (idx, None)
+                })
+            })
+            .collect();
+        for task in tasks {
+            if let Ok((idx, Some(img))) = task.await {
+                digest.cards[idx].image = Some(img);
+                changed = true;
+            }
+        }
     }
 
     if changed {

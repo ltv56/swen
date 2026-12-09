@@ -1,6 +1,7 @@
 // no console window in release builds
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod browser;
 mod close;
 mod db;
 mod digest;
@@ -8,6 +9,7 @@ mod feed;
 mod key;
 mod news;
 mod open;
+mod reader;
 mod schedule;
 mod startup;
 mod tray;
@@ -76,6 +78,9 @@ fn main() {
             key::has_key,
             key::set_key,
             open::open_link,
+            reader::fetch_article,
+            reader::story_preview,
+            browser::open_in_app,
             close::close_app,
             close::close_choice,
             close::set_close_choice,
