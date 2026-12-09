@@ -30,7 +30,12 @@ fn main() {
         )
         .setup(|app| {
             key::init();
-            let path = app.path().app_data_dir()?.join("stories.db");
+            // the e2e harness points this at a scratch folder, never the real data
+            let dir = match std::env::var_os("SWEN_DATA_DIR") {
+                Some(dir) => dir.into(),
+                None => app.path().app_data_dir()?,
+            };
+            let path = dir.join("stories.db");
             let (store, problem) = db::Store::open_or_memory(&path);
             if let Some(problem) = &problem {
                 eprintln!("could not open the saved data: {problem}");
