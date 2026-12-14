@@ -160,6 +160,25 @@ impl Store {
     pub fn save_digest(&mut self, digest: &Digest) -> Result<(), String> {
         let json = serde_json::to_string(digest).map_err(|e| e.to_string())?;
         let tx = self.0.transaction().map_err(text)?;
+        // preserve a legacy digest row in history on the first save after upgrading
+        let history_count: i64 = tx
+            .query_row("SELECT COUNT(*) FROM digest_history", [], |row| row.get(0))
+            .map_err(text)?;
+        if history_count == 0 {
+            if let Some(prev_json) = tx
+                .query_row("SELECT json FROM digest", [], |row| row.get::<_, String>(0))
+                .optional()
+                .map_err(text)?
+            {
+                if let Ok(prev) = serde_json::from_str::<Digest>(&prev_json) {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO digest_history (created, json) VALUES (?1, ?2)",
+                        params![prev.created, &prev_json],
+                    )
+                    .map_err(text)?;
+                }
+            }
+        }
         tx.execute("INSERT OR REPLACE INTO digest VALUES (1, ?1)", [&json])
             .map_err(text)?;
         tx.execute(
@@ -693,6 +712,32 @@ mod tests {
         assert_eq!(history.len(), MAX_DIGEST_HISTORY);
         assert_eq!(history[0].created, 16);
         assert_eq!(history.last().unwrap().created, 3);
+    }
+
+    #[test]
+    fn backfills_legacy_digest_into_history_on_first_save() {
+        let mut store = store();
+        let legacy = Digest {
+            created: 100,
+            cards: Vec::new(),
+        };
+        let legacy_json = serde_json::to_string(&legacy).unwrap();
+        store
+            .0
+            .execute("INSERT INTO digest VALUES (1, ?1)", [&legacy_json])
+            .unwrap();
+        let next = Digest {
+            created: 200,
+            cards: Vec::new(),
+        };
+        store.save_digest(&next).unwrap();
+        let created: Vec<_> = store
+            .digests()
+            .unwrap()
+            .into_iter()
+            .map(|d| d.created)
+            .collect();
+        assert_eq!(created, [200, 100]);
     }
 
     #[test]
