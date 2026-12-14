@@ -18,6 +18,7 @@ const MODEL: &str = "deepseek-flash";
 const PROMPT: &str = include_str!("../prompts/digest.md");
 const TIMEOUT: Duration = Duration::from_secs(180);
 const MAX_AGE_SECS: i64 = 36 * 3600;
+const DEDUP_DIGESTS: usize = 2;
 const MAX_INPUT_SUMMARY_CHARS: usize = 600;
 const MAX_INPUT_TITLE_CHARS: usize = 300;
 const MAX_CARDS: usize = 10;
@@ -186,9 +187,12 @@ pub async fn fill_digest_images(
 /// Sends the recent saved stories to DeepSeek and saves the result.
 #[tauri::command]
 pub async fn make_digest(store: State<'_, Mutex<Store>>) -> Result<Digest, Failure> {
-    let stories = lock(&store)?.stories()?;
+    let (stories, seen) = {
+        let guard = lock(&store)?;
+        (guard.stories()?, recent_digest_links(&guard.digests()?))
+    };
     // the store must not stay locked while we wait for the answer
-    let result = write(stories, &key::read()?).await;
+    let result = write(stories, &seen, &key::read()?).await;
     keep(&mut *lock(&store)?, result)
 }
 
@@ -198,12 +202,9 @@ fn keep(store: &mut Store, result: Result<Digest, Failure>) -> Result<Digest, Fa
     Ok(digest)
 }
 
-async fn write(stories: Vec<Story>, key: &str) -> Result<Digest, Failure> {
+async fn write(stories: Vec<Story>, seen: &HashSet<String>, key: &str) -> Result<Digest, Failure> {
     let now = unix_now()?;
-    let stories = recent(stories, now);
-    if stories.is_empty() {
-        return Err(String::from("no stories from the last 36 hours").into());
-    }
+    let stories = select_stories(stories, seen, now)?;
     let body = ask(&request(&stories), key).await?;
     let mut cards = cards(&content(&body)?, &stories)?;
     enrich_images(&mut cards).await;
@@ -330,6 +331,32 @@ fn meta_attr<'a>(tag: &'a str, tag_lower: &str, name: &str) -> Option<&'a str> {
 fn recent(mut stories: Vec<Story>, now: i64) -> Vec<Story> {
     stories.retain(|s| s.published.is_some_and(|t| t >= now - MAX_AGE_SECS));
     stories
+}
+
+fn recent_digest_links(digests: &[Digest]) -> HashSet<String> {
+    digests
+        .iter()
+        .take(DEDUP_DIGESTS)
+        .flat_map(|d| &d.cards)
+        .flat_map(|c| &c.sources)
+        .map(|s| s.link.clone())
+        .collect()
+}
+
+fn select_stories(
+    stories: Vec<Story>,
+    seen: &HashSet<String>,
+    now: i64,
+) -> Result<Vec<Story>, String> {
+    let mut stories = recent(stories, now);
+    if stories.is_empty() {
+        return Err("no stories from the last 36 hours".into());
+    }
+    stories.retain(|s| !seen.contains(&s.link));
+    if stories.is_empty() {
+        return Err("no new stories since the last digest".into());
+    }
+    Ok(stories)
 }
 
 fn request(stories: &[Story]) -> Value {
@@ -525,6 +552,48 @@ mod tests {
         ];
         let kept: Vec<_> = recent(stories, now).into_iter().map(|s| s.link).collect();
         assert_eq!(kept, ["new"]);
+    }
+
+    #[test]
+    fn drops_links_from_the_last_two_digests() {
+        let now = 1_000_000;
+        let digest_with = |created: i64, link: &str| Digest {
+            created,
+            cards: vec![Card {
+                title: "T".into(),
+                summary: "S".into(),
+                sources: vec![Source {
+                    name: "BBC".into(),
+                    link: link.into(),
+                }],
+                status: None,
+                image: None,
+            }],
+        };
+        // newest first: d3 and d2 are deduped, d1 (3rd) is outside the window
+        let history = vec![
+            digest_with(300, "a"),
+            digest_with(200, "b"),
+            digest_with(100, "c"),
+        ];
+        let seen = recent_digest_links(&history);
+        let stories = vec![
+            story("a", "BBC", Some(now)),
+            story("b", "BBC", Some(now)),
+            story("c", "BBC", Some(now)),
+            story("d", "BBC", Some(now)),
+            story("old", "BBC", Some(now - MAX_AGE_SECS - 1)),
+        ];
+        let kept: Vec<_> = select_stories(stories, &seen, now)
+            .unwrap()
+            .into_iter()
+            .map(|s| s.link)
+            .collect();
+        assert_eq!(kept, ["c", "d"]);
+
+        let all_seen = vec![story("a", "BBC", Some(now))];
+        let err = select_stories(all_seen, &seen, now).unwrap_err();
+        assert!(err.contains("no new stories"), "unexpected error: {err}");
     }
 
     #[test]
