@@ -177,6 +177,34 @@ impl Store {
         tx.commit().map_err(text)
     }
 
+    /// Replaces the latest digest only if it still matches `original`.
+    /// Used by slow image backfills so they never overwrite a newer digest.
+    pub fn update_digest_if_unchanged(
+        &mut self,
+        original: &Digest,
+        updated: &Digest,
+    ) -> Result<bool, String> {
+        let json = serde_json::to_string(updated).map_err(|e| e.to_string())?;
+        let tx = self.0.transaction().map_err(text)?;
+        let current = tx
+            .query_row("SELECT json FROM digest", [], |row| row.get::<_, String>(0))
+            .optional()
+            .map_err(text)?
+            .and_then(|s| serde_json::from_str::<Digest>(&s).ok());
+        if current.as_ref() != Some(original) {
+            return Ok(false);
+        }
+        tx.execute("INSERT OR REPLACE INTO digest VALUES (1, ?1)", [&json])
+            .map_err(text)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO digest_history (created, json) VALUES (?1, ?2)",
+            params![updated.created, &json],
+        )
+        .map_err(text)?;
+        tx.commit().map_err(text)?;
+        Ok(true)
+    }
+
     /// The latest one. One that cannot be read counts as none, so a new one gets made.
     pub fn digest(&self) -> Result<Option<Digest>, String> {
         let json: Option<String> = self
@@ -505,6 +533,49 @@ mod tests {
             store.save_digest(&digest).unwrap();
         }
         assert_eq!(store.digest().unwrap().unwrap().created, 2);
+    }
+
+    #[test]
+    fn a_stale_digest_update_does_not_replace_a_newer_one() {
+        let mut store = store();
+        let card = |title: &str, image: Option<&str>| crate::digest::Card {
+            title: title.into(),
+            summary: "S".into(),
+            sources: Vec::new(),
+            status: None,
+            image: image.map(String::from),
+        };
+        let original = Digest {
+            created: 100,
+            cards: vec![card("Old", None)],
+        };
+        store.save_digest(&original).unwrap();
+
+        // updates when still current
+        let filled = Digest {
+            created: 100,
+            cards: vec![card("Old", Some("https://cdn.example/a.jpg"))],
+        };
+        assert!(store
+            .update_digest_if_unchanged(&original, &filled)
+            .unwrap());
+        assert_eq!(store.digest().unwrap(), Some(filled.clone()));
+
+        // a newer digest arrives (even with the same or earlier timestamp after clock rollback)
+        for next_created in [200, 100, 50] {
+            let newer = Digest {
+                created: next_created,
+                cards: vec![card("New", None)],
+            };
+            store.save_digest(&newer).unwrap();
+            assert_eq!(store.digest().unwrap(), Some(newer.clone()));
+
+            // a late backfill based on `original` must not overwrite `newer`
+            assert!(!store
+                .update_digest_if_unchanged(&original, &filled)
+                .unwrap());
+            assert_eq!(store.digest().unwrap(), Some(newer));
+        }
     }
 
     #[test]
