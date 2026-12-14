@@ -1,14 +1,23 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "swen",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "identifier": "io.github.ltv56.swen",
   "build": { "frontendDist": "../ui" },
   "app": {
     "withGlobalTauri": true,
-    "windows": [{ "title": "swen", "width": 1000, "height": 760, "visible": false }],
+    "windows": [{
+      "title": "swen",
+      "width": 680,
+      "height": 540,
+      "minWidth": 520,
+      "minHeight": 460,
+      "center": true,
+      "decorations": false,
+      "visible": false
+    }],
     "security": {
-      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self'"
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; style-src 'self'; img-src 'self' https: data:"
     }
   },
   "bundle": {

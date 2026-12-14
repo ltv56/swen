@@ -58,3 +58,18 @@ pub fn raise_window(app: &AppHandle) {
 pub fn window_shown(window: Window) -> Result<bool, String> {
     window.is_visible().map_err(|e| e.to_string())
 }
+
+#[tauri::command]
+pub fn start_dragging(window: Window) -> Result<(), String> {
+    window.start_dragging().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn minimize_window(window: Window) -> Result<(), String> {
+    window.minimize().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn request_close(window: Window) -> Result<(), String> {
+    window.close().map_err(|e| e.to_string())
+}

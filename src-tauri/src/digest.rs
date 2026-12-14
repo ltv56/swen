@@ -18,9 +18,11 @@ const MODEL: &str = "deepseek-flash";
 const PROMPT: &str = include_str!("../prompts/digest.md");
 const TIMEOUT: Duration = Duration::from_secs(180);
 const MAX_AGE_SECS: i64 = 36 * 3600;
-const MAX_INPUT_SUMMARY_CHARS: usize = 200;
+const MAX_INPUT_SUMMARY_CHARS: usize = 600;
 const MAX_INPUT_TITLE_CHARS: usize = 300;
 const MAX_CARDS: usize = 10;
+const OG_TIMEOUT: Duration = Duration::from_secs(3);
+const MAX_OG_BYTES: usize = 96 * 1024;
 
 #[derive(Serialize, Deserialize, Debug, PartialEq)]
 pub struct Digest {
@@ -37,6 +39,8 @@ pub struct Card {
     /// digests saved by older versions have none
     #[serde(default)]
     pub status: Option<Status>,
+    #[serde(default)]
+    pub image: Option<String>,
 }
 
 /// How settled a story is, as judged by the model.
@@ -75,6 +79,109 @@ pub fn saved_digest(store: State<'_, Mutex<Store>>) -> Result<Option<Digest>, St
     lock(&store)?.digest()
 }
 
+#[tauri::command]
+pub fn saved_digests(store: State<'_, Mutex<Store>>) -> Result<Vec<Digest>, String> {
+    lock(&store)?.digests()
+}
+
+const COVER_PARALLEL: usize = 4;
+
+/// Fills missing cover images on the latest saved digest (from saved stories or og:image).
+#[tauri::command]
+pub async fn fill_digest_images(
+    app: tauri::AppHandle,
+    store: State<'_, Mutex<Store>>,
+) -> Result<Option<Digest>, String> {
+    let (mut digest, story_images) = {
+        let guard = lock(&store)?;
+        let Some(digest) = guard.digest()? else {
+            return Ok(None);
+        };
+        let needs_work = digest.cards.iter().any(|c| match &c.image {
+            None => true,
+            Some(url) => {
+                crate::feed::is_tiny_thumb(url) || crate::feed::upgrade_image_url(url) != *url
+            }
+        });
+        if !needs_work {
+            return Ok(Some(digest));
+        }
+        let map: std::collections::HashMap<String, String> = guard
+            .stories()?
+            .into_iter()
+            .filter_map(|s| s.image.map(|img| (s.link, img)))
+            .collect();
+        (digest, map)
+    };
+
+    let mut changed = false;
+    for card in &mut digest.cards {
+        if let Some(existing) = &card.image {
+            let upgraded = crate::feed::upgrade_image_url(existing);
+            if crate::feed::is_tiny_thumb(&upgraded) {
+                card.image = None;
+                changed = true;
+            } else if upgraded != *existing {
+                card.image = Some(upgraded);
+                changed = true;
+            }
+        }
+        if card.image.is_none() {
+            if let Some(img) = card
+                .sources
+                .iter()
+                .find_map(|s| story_images.get(&s.link))
+                .map(|u| crate::feed::upgrade_image_url(u))
+                .filter(|u| !crate::feed::is_tiny_thumb(u))
+            {
+                card.image = Some(img);
+                changed = true;
+            }
+        }
+    }
+
+    if enrich_images(&mut digest.cards).await {
+        changed = true;
+    }
+
+    // google news links have no photo of their own: open them in hidden windows, a few at a time
+    let missing: Vec<usize> = (0..digest.cards.len())
+        .filter(|&i| digest.cards[i].image.is_none())
+        .collect();
+    for batch in missing.chunks(COVER_PARALLEL) {
+        let tasks: Vec<_> = batch
+            .iter()
+            .map(|&idx| {
+                let app = app.clone();
+                let links: Vec<String> = digest.cards[idx]
+                    .sources
+                    .iter()
+                    .map(|s| s.link.clone())
+                    .collect();
+                tauri::async_runtime::spawn(async move {
+                    for link in links {
+                        if let Some(img) = crate::reader::google_cover(&app, &link).await {
+                            return (idx, Some(img));
+                        }
+                    }
+                    (idx, None)
+                })
+            })
+            .collect();
+        for task in tasks {
+            if let Ok((idx, Some(img))) = task.await {
+                digest.cards[idx].image = Some(img);
+                changed = true;
+            }
+        }
+    }
+
+    if changed {
+        lock(&store)?.save_digest(&digest)?;
+    }
+    Ok(Some(digest))
+}
+
 /// Sends the recent saved stories to DeepSeek and saves the result.
 #[tauri::command]
 pub async fn make_digest(store: State<'_, Mutex<Store>>) -> Result<Digest, Failure> {
@@ -97,11 +204,126 @@ async fn write(stories: Vec<Story>, key: &str) -> Result<Digest, Failure> {
         return Err(String::from("no stories from the last 36 hours").into());
     }
     let body = ask(&request(&stories), key).await?;
+    let mut cards = cards(&content(&body)?, &stories)?;
+    enrich_images(&mut cards).await;
     Ok(Digest {
         // when it was finished: the request may run past midnight
         created: unix_now()?,
-        cards: cards(&content(&body)?, &stories)?,
+        cards,
     })
+}
+
+async fn enrich_images(cards: &mut [Card]) -> bool {
+    let Ok(client) = reqwest::Client::builder()
+        .user_agent("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36")
+        .timeout(OG_TIMEOUT)
+        .build()
+    else {
+        return false;
+    };
+
+    let mut tasks = Vec::new();
+    for (idx, card) in cards.iter().enumerate() {
+        if card.image.is_some() {
+            continue;
+        }
+        let links: Vec<String> = card.sources.iter().map(|s| s.link.clone()).collect();
+        let client = client.clone();
+        tasks.push(tauri::async_runtime::spawn(async move {
+            for link in links {
+                if let Some(img) = fetch_og_image(&client, &link).await {
+                    return (idx, Some(img));
+                }
+            }
+            (idx, None)
+        }));
+    }
+
+    let mut changed = false;
+    for task in tasks {
+        if let Ok((idx, Some(img))) = task.await {
+            cards[idx].image = Some(img);
+            changed = true;
+        }
+    }
+    changed
+}
+
+async fn fetch_og_image(client: &reqwest::Client, url: &str) -> Option<String> {
+    let mut response = client.get(url).send().await.ok()?;
+    if !response.status().is_success() {
+        return None;
+    }
+    let mut buf = Vec::new();
+    while let Some(chunk) = response.chunk().await.ok()? {
+        buf.extend_from_slice(&chunk);
+        if buf.len() >= MAX_OG_BYTES {
+            break;
+        }
+    }
+    let html = String::from_utf8_lossy(&buf);
+    extract_og_image(&html)
+}
+
+fn extract_og_image(html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let mut offset = 0;
+    while let Some(pos) = lower[offset..].find("<meta") {
+        let start = offset + pos;
+        let rest_lower = &lower[start..];
+        let end = rest_lower.find('>')?;
+        let tag = &html[start..start + end];
+        let tag_lower = &rest_lower[..end];
+        let prop = meta_attr(tag, tag_lower, "property")
+            .or_else(|| meta_attr(tag, tag_lower, "name"))
+            .map(|s| s.trim().to_ascii_lowercase());
+        if matches!(
+            prop.as_deref(),
+            Some("og:image" | "og:image:secure_url" | "twitter:image" | "twitter:image:src")
+        ) {
+            if let Some(content) = meta_attr(tag, tag_lower, "content") {
+                let decoded = html_escape::decode_html_entities(content.trim());
+                let url = decoded.trim();
+                if crate::feed::is_https_url(url) && !is_generic_logo(url) {
+                    return Some(url.to_string());
+                }
+            }
+        }
+        offset = start + end + 1;
+    }
+    None
+}
+
+fn is_generic_logo(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.contains("lh3.googleusercontent.com/j6_cofb")
+        || lower.contains("news.google.com")
+        || lower.ends_with(".svg")
+}
+
+fn meta_attr<'a>(tag: &'a str, tag_lower: &str, name: &str) -> Option<&'a str> {
+    let mut i = 0;
+    while let Some(pos) = tag_lower[i..].find(name) {
+        let start = i + pos;
+        let before_ok = start == 0 || tag_lower.as_bytes()[start - 1].is_ascii_whitespace();
+        let after = &tag_lower[start + name.len()..];
+        if before_ok {
+            if let Some(eq_rest) = after.trim_start().strip_prefix('=') {
+                let eq_offset = tag.len() - eq_rest.len();
+                let val_part = tag[eq_offset..].trim_start();
+                if let Some(q) = val_part.chars().next().filter(|c| *c == '"' || *c == '\'') {
+                    let inner = &val_part[q.len_utf8()..];
+                    return inner.find(q).map(|end| &inner[..end]);
+                }
+                let end = val_part
+                    .find(|c: char| c.is_ascii_whitespace() || c == '>' || c == '/')
+                    .unwrap_or(val_part.len());
+                return Some(&val_part[..end]);
+            }
+        }
+        i = start + name.len();
+    }
+    None
 }
 
 fn recent(mut stories: Vec<Story>, now: i64) -> Vec<Story> {
@@ -217,6 +439,7 @@ fn cards(reply: &str, stories: &[Story]) -> Result<Vec<Card>, String> {
                 return None;
             }
             let mut names = HashSet::new();
+            let mut image = None;
             let sources: Vec<_> = entry
                 .ids
                 .as_array()
@@ -225,9 +448,14 @@ fn cards(reply: &str, stories: &[Story]) -> Result<Vec<Card>, String> {
                 .filter_map(|id| {
                     let index = usize::try_from(id.as_i64()?).ok()?.checked_sub(1)?;
                     let story = stories.get(index)?;
-                    (used.insert(index) && names.insert(&story.source)).then(|| Source {
-                        name: story.source.clone(),
-                        link: story.link.clone(),
+                    (used.insert(index) && names.insert(&story.source)).then(|| {
+                        if image.is_none() {
+                            image.clone_from(&story.image);
+                        }
+                        Source {
+                            name: story.source.clone(),
+                            link: story.link.clone(),
+                        }
                     })
                 })
                 .collect();
@@ -236,6 +464,7 @@ fn cards(reply: &str, stories: &[Story]) -> Result<Vec<Card>, String> {
                 summary: summary.into(),
                 sources,
                 status: status(&entry.status),
+                image,
             })
         })
         .take(MAX_CARDS)
@@ -255,11 +484,13 @@ mod tests {
 
     fn story(link: &str, source: &str, published: Option<i64>) -> Story {
         Story {
+            feed: "test".into(),
             title: format!("title {link}"),
             link: link.into(),
             summary: String::new(),
             source: source.into(),
             published,
+            image: None,
         }
     }
 
@@ -476,5 +707,23 @@ mod tests {
         assert!(cards("not json", &three()).is_err());
         assert!(read(vec![]).is_err());
         assert!(read(vec![entry("T", &[99])]).is_err());
+    }
+
+    #[test]
+    fn extracts_og_and_twitter_images() {
+        let html = r#"<html><head>
+            <meta content="https://cdn.example.com/hero.jpg?a=1&amp;b=2" property="og:image">
+        </head></html>"#;
+        assert_eq!(
+            extract_og_image(html).as_deref(),
+            Some("https://cdn.example.com/hero.jpg?a=1&b=2")
+        );
+        let tw = r#"<meta name="twitter:image" content="https://cdn.example.com/tw.png"/>"#;
+        assert_eq!(
+            extract_og_image(tw).as_deref(),
+            Some("https://cdn.example.com/tw.png")
+        );
+        let logo = r#"<meta property="og:image" content="https://news.google.com/logo.png"/>"#;
+        assert_eq!(extract_og_image(logo), None);
     }
 }

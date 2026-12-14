@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 
-#[derive(Deserialize)]
+#[derive(Serialize, Deserialize, Clone)]
 pub struct Feed {
     /// stays the same when the name or URL changes
     pub id: String,
@@ -16,21 +16,23 @@ pub struct Feed {
     pub host: Option<String>,
 }
 
-#[derive(Deserialize, Clone, Copy, PartialEq)]
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "kebab-case")]
 pub enum Kind {
     Official,
     GoogleNews,
 }
 
-#[derive(Serialize, Debug, PartialEq)]
+#[derive(Serialize, Debug, PartialEq, Clone)]
 pub struct Story {
+    pub feed: String,
     pub title: String,
     pub link: String,
     pub summary: String,
     pub source: String,
     /// Unix seconds
     pub published: Option<i64>,
+    pub image: Option<String>,
 }
 
 const MAX_ITEMS: usize = 30;
@@ -62,6 +64,7 @@ pub fn parse(feed: &Feed, xml: &[u8], now: i64) -> Result<Vec<Story>, String> {
         let mut title = plain_text(&entry.title?.content);
         let mut source = feed.name.clone();
         let mut summary = String::new();
+        let mut raw_html = None;
 
         if feed.kind == Kind::GoogleNews {
             let publisher = publishers.get(&link);
@@ -84,7 +87,10 @@ pub fn parse(feed: &Feed, xml: &[u8], now: i64) -> Result<Vec<Story>, String> {
             .or_else(|| entry.content.and_then(|c| c.body))
         {
             summary = plain_text(&html).chars().take(MAX_SUMMARY_CHARS).collect();
+            raw_html = Some(html);
         }
+
+        let image = extract_image(&entry.media, &entry.links, raw_html.as_deref());
 
         let published = entry
             .published
@@ -93,11 +99,13 @@ pub fn parse(feed: &Feed, xml: &[u8], now: i64) -> Result<Vec<Story>, String> {
             .filter(|t| (now - MAX_AGE_SECS..=now + MAX_AHEAD_SECS).contains(t));
 
         (!title.is_empty()).then_some(Story {
+            feed: feed.id.clone(),
             title,
             link,
             summary,
             source,
             published,
+            image,
         })
     });
 
@@ -135,6 +143,129 @@ fn publishers(xml: &[u8]) -> Result<HashMap<String, Publisher>, String> {
 
 pub(crate) fn is_web_url(url: &str) -> bool {
     Url::parse(url).is_ok_and(|u| matches!(u.scheme(), "http" | "https"))
+}
+
+pub(crate) fn is_https_url(url: &str) -> bool {
+    Url::parse(url).is_ok_and(|u| u.scheme() == "https")
+}
+
+fn extract_image(
+    media: &[feed_rs::model::MediaObject],
+    links: &[feed_rs::model::Link],
+    html: Option<&str>,
+) -> Option<String> {
+    for obj in media {
+        for thumb in &obj.thumbnails {
+            let uri = upgrade_image_url(thumb.image.uri.trim());
+            if is_https_url(&uri) && !is_tiny_thumb(&uri) {
+                return Some(uri);
+            }
+        }
+        for content in &obj.content {
+            let is_image = content
+                .content_type
+                .as_ref()
+                .is_some_and(|ct| ct.ty().as_str().eq_ignore_ascii_case("image"));
+            if let Some(url) = &content.url {
+                let s = upgrade_image_url(url.as_str().trim());
+                if (is_image || looks_like_image(&s)) && is_https_url(&s) && !is_tiny_thumb(&s) {
+                    return Some(s);
+                }
+            }
+        }
+    }
+    for link in links {
+        let is_enclosure = link.rel.as_deref() == Some("enclosure");
+        let is_image = link
+            .media_type
+            .as_deref()
+            .is_some_and(|m| m.to_ascii_lowercase().starts_with("image/"));
+        if is_enclosure && is_image {
+            let s = upgrade_image_url(link.href.trim());
+            if is_https_url(&s) && !is_tiny_thumb(&s) {
+                return Some(s);
+            }
+        }
+    }
+    html.and_then(first_img_src)
+}
+
+/// Upgrades known low-res RSS thumbnails (e.g. BBC 240px) to crisp HD sizes.
+pub(crate) fn upgrade_image_url(url: &str) -> String {
+    if url.contains("ichef.bbci.co.uk/") {
+        for small in ["/240/", "/320/", "/480/"] {
+            if url.contains(small) {
+                return url.replacen(small, "/976/", 1);
+            }
+        }
+    }
+    url.to_string()
+}
+
+pub(crate) fn is_tiny_thumb(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    ["_180x108", "_120x", "1x1", "spacer.gif", "pixel.gif"]
+        .iter()
+        .any(|pat| lower.contains(pat))
+}
+
+fn looks_like_image(url: &str) -> bool {
+    let path = Url::parse(url)
+        .ok()
+        .map(|u| u.path().to_ascii_lowercase())
+        .unwrap_or_default();
+    [".jpg", ".jpeg", ".png", ".webp", ".avif"]
+        .iter()
+        .any(|ext| path.ends_with(ext))
+}
+
+fn first_img_src(html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let mut offset = 0;
+    while let Some(pos) = lower[offset..].find("<img") {
+        let start = offset + pos;
+        let rest_lower = &lower[start..];
+        let end = rest_lower.find('>')?;
+        let tag = &html[start..start + end];
+        let tag_lower = &rest_lower[..end];
+        if let Some(src) = attr_value(tag, tag_lower, "src") {
+            let decoded = html_escape::decode_html_entities(src.trim());
+            let upgraded = upgrade_image_url(decoded.as_ref());
+            if is_https_url(&upgraded) && !is_tiny_thumb(&upgraded) {
+                return Some(upgraded);
+            }
+        }
+        offset = start + end + 1;
+    }
+    None
+}
+
+fn attr_value<'a>(tag: &'a str, tag_lower: &str, name: &str) -> Option<&'a str> {
+    let mut i = 0;
+    while let Some(pos) = tag_lower[i..].find(name) {
+        let start = i + pos;
+        let before_ok = start == 0
+            || tag_lower.as_bytes()[start - 1].is_ascii_whitespace()
+            || tag_lower.as_bytes()[start - 1] == b'<';
+        let after = &tag_lower[start + name.len()..];
+        if before_ok {
+            let trimmed = after.trim_start();
+            if let Some(eq_rest) = trimmed.strip_prefix('=') {
+                let eq_offset = tag.len() - eq_rest.len();
+                let val_part = tag[eq_offset..].trim_start();
+                if let Some(quote) = val_part.chars().next().filter(|c| *c == '"' || *c == '\'') {
+                    let inner = &val_part[quote.len_utf8()..];
+                    return inner.find(quote).map(|end| &inner[..end]);
+                }
+                let end = val_part
+                    .find(|c: char| c.is_ascii_whitespace() || c == '>')
+                    .unwrap_or(val_part.len());
+                return Some(&val_part[..end]);
+            }
+        }
+        i = start + name.len();
+    }
+    None
 }
 
 fn is_on_host(url: &str, host: &str) -> bool {
@@ -234,11 +365,13 @@ mod tests {
         assert_eq!(
             stories,
             [Story {
+                feed: "example".into(),
                 title: "Hello".into(),
                 link: "https://example.com/a".into(),
                 summary: "Short text".into(),
                 source: "Example".into(),
                 published: Some(NOW - 7200),
+                image: None,
             }]
         );
     }
@@ -410,5 +543,47 @@ mod tests {
         let stories = google_feed(Some("reuters.com"), &items.concat());
         assert_eq!(stories.len(), 1);
         assert_eq!(stories[0].title, "a");
+    }
+
+    #[test]
+    fn extracts_https_image_from_media_enclosure_or_html() {
+        let xml = r#"<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/">
+            <channel><title>t</title>
+                <item>
+                    <title>Thumb</title>
+                    <link>https://example.com/1</link>
+                    <media:thumbnail url="https://cdn.example.com/a.jpg"/>
+                </item>
+                <item>
+                    <title>Enclosure</title>
+                    <link>https://example.com/2</link>
+                    <enclosure url="https://cdn.example.com/b.png" type="image/png" length="123"/>
+                </item>
+                <item>
+                    <title>Inline</title>
+                    <link>https://example.com/3</link>
+                    <description><![CDATA[<p><img src="https://cdn.example.com/c.webp?x=1&amp;y=2" alt=""/>Hi</p>]]></description>
+                </item>
+                <item>
+                    <title>Unsafe</title>
+                    <link>https://example.com/4</link>
+                    <description><![CDATA[<img src="http://insecure.example.com/d.jpg"/>]]></description>
+                </item>
+            </channel></rss>"#;
+        let stories = parse(&feed(Kind::Official, None), xml.as_bytes(), NOW).unwrap();
+        assert_eq!(stories[0].feed, "example");
+        assert_eq!(
+            stories[0].image.as_deref(),
+            Some("https://cdn.example.com/a.jpg")
+        );
+        assert_eq!(
+            stories[1].image.as_deref(),
+            Some("https://cdn.example.com/b.png")
+        );
+        assert_eq!(
+            stories[2].image.as_deref(),
+            Some("https://cdn.example.com/c.webp?x=1&y=2")
+        );
+        assert_eq!(stories[3].image, None);
     }
 }

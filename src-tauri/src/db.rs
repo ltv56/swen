@@ -2,10 +2,32 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
 
 use crate::digest::Digest;
 use crate::feed::Story;
 use crate::schedule::SETTING as AUTO_DIGEST;
+
+const MAX_DIGEST_HISTORY: usize = 14;
+const MAX_READ_LINKS: usize = 1000;
+
+/// What the story's own page says about itself: a photo and a line of text.
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone, Default)]
+pub struct Preview {
+    pub image: Option<String>,
+    pub description: String,
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
+pub struct SavedItem {
+    pub link: String,
+    pub title: String,
+    pub summary: String,
+    pub source: String,
+    pub image: Option<String>,
+    /// Unix seconds
+    pub saved_at: i64,
+}
 
 /// Stories of the last successful load of each feed.
 pub struct Store(Connection);
@@ -63,11 +85,34 @@ impl Store {
                     summary TEXT NOT NULL,
                     source TEXT NOT NULL,
                     published INTEGER,
+                    image TEXT,
                     PRIMARY KEY (feed, link)
                 );
                 CREATE TABLE IF NOT EXISTS digest (
                     id INTEGER PRIMARY KEY CHECK (id = 1),
                     json TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS digest_history (
+                    created INTEGER PRIMARY KEY,
+                    json TEXT NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS read_links (
+                    link TEXT PRIMARY KEY,
+                    read_at INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS saved_items (
+                    link TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    summary TEXT NOT NULL,
+                    source TEXT NOT NULL,
+                    image TEXT,
+                    saved_at INTEGER NOT NULL
+                );
+                CREATE TABLE IF NOT EXISTS previews (
+                    link TEXT PRIMARY KEY,
+                    image TEXT,
+                    description TEXT NOT NULL,
+                    fetched_at INTEGER NOT NULL
                 );
                 CREATE TABLE IF NOT EXISTS settings (
                     name TEXT PRIMARY KEY,
@@ -75,6 +120,7 @@ impl Store {
                 )",
             )
             .map_err(text)?;
+        migrate_stories_image(&connection)?;
         Ok(Self(connection))
     }
 
@@ -86,8 +132,9 @@ impl Store {
         for s in stories {
             // a feed may list the same link twice
             tx.execute(
-                "INSERT OR IGNORE INTO stories VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
-                params![feed, s.link, s.title, s.summary, s.source, s.published],
+                "INSERT OR IGNORE INTO stories (feed, link, title, summary, source, published, image)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+                params![feed, s.link, s.title, s.summary, s.source, s.published, s.image],
             )
             .map_err(text)?;
         }
@@ -96,6 +143,10 @@ impl Store {
 
     /// Deletes the stories of feeds that are not in the list.
     pub fn keep_only(&mut self, feeds: &[&str]) -> Result<(), String> {
+        if feeds.is_empty() {
+            self.0.execute("DELETE FROM stories", []).map_err(text)?;
+            return Ok(());
+        }
         let marks = vec!["?"; feeds.len()].join(", ");
         self.0
             .execute(
@@ -108,10 +159,22 @@ impl Store {
 
     pub fn save_digest(&mut self, digest: &Digest) -> Result<(), String> {
         let json = serde_json::to_string(digest).map_err(|e| e.to_string())?;
-        self.0
-            .execute("INSERT OR REPLACE INTO digest VALUES (1, ?1)", [json])
+        let tx = self.0.transaction().map_err(text)?;
+        tx.execute("INSERT OR REPLACE INTO digest VALUES (1, ?1)", [&json])
             .map_err(text)?;
-        Ok(())
+        tx.execute(
+            "INSERT OR REPLACE INTO digest_history (created, json) VALUES (?1, ?2)",
+            params![digest.created, &json],
+        )
+        .map_err(text)?;
+        tx.execute(
+            "DELETE FROM digest_history WHERE created NOT IN (
+                 SELECT created FROM digest_history ORDER BY created DESC LIMIT ?1
+             )",
+            [MAX_DIGEST_HISTORY as i64],
+        )
+        .map_err(text)?;
+        tx.commit().map_err(text)
     }
 
     /// The latest one. One that cannot be read counts as none, so a new one gets made.
@@ -122,6 +185,137 @@ impl Store {
             .optional()
             .map_err(text)?;
         Ok(json.and_then(|json| serde_json::from_str(&json).ok()))
+    }
+
+    /// Up to 14 saved digests, newest first.
+    pub fn digests(&self) -> Result<Vec<Digest>, String> {
+        let mut query = self
+            .0
+            .prepare("SELECT json FROM digest_history ORDER BY created DESC LIMIT ?1")
+            .map_err(text)?;
+        let rows = query
+            .query_map([MAX_DIGEST_HISTORY as i64], |row| row.get::<_, String>(0))
+            .map_err(text)?;
+        let mut list: Vec<Digest> = rows
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(text)?
+            .into_iter()
+            .filter_map(|json| serde_json::from_str(&json).ok())
+            .collect();
+        if list.is_empty() {
+            if let Some(latest) = self.digest()? {
+                list.push(latest);
+            }
+        }
+        Ok(list)
+    }
+
+    pub fn mark_read(&mut self, link: &str, now: i64) -> Result<(), String> {
+        let tx = self.0.transaction().map_err(text)?;
+        tx.execute(
+            "INSERT OR REPLACE INTO read_links (link, read_at) VALUES (?1, ?2)",
+            params![link, now],
+        )
+        .map_err(text)?;
+        tx.execute(
+            "DELETE FROM read_links WHERE link NOT IN (
+                 SELECT link FROM read_links ORDER BY read_at DESC LIMIT ?1
+             )",
+            [MAX_READ_LINKS as i64],
+        )
+        .map_err(text)?;
+        tx.commit().map_err(text)
+    }
+
+    pub fn read_links(&self) -> Result<Vec<String>, String> {
+        let mut query = self
+            .0
+            .prepare("SELECT link FROM read_links ORDER BY read_at DESC")
+            .map_err(text)?;
+        let rows = query
+            .query_map([], |row| row.get::<_, String>(0))
+            .map_err(text)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(text)
+    }
+
+    pub fn saved_items(&self) -> Result<Vec<SavedItem>, String> {
+        let mut query = self
+            .0
+            .prepare(
+                "SELECT link, title, summary, source, image, saved_at FROM saved_items
+                 ORDER BY saved_at DESC",
+            )
+            .map_err(text)?;
+        let rows = query
+            .query_map([], |row| {
+                Ok(SavedItem {
+                    link: row.get(0)?,
+                    title: row.get(1)?,
+                    summary: row.get(2)?,
+                    source: row.get(3)?,
+                    image: row.get(4)?,
+                    saved_at: row.get(5)?,
+                })
+            })
+            .map_err(text)?;
+        rows.collect::<Result<Vec<_>, _>>().map_err(text)
+    }
+
+    /// Saves the item if absent, removes it if already saved. Returns true when now saved.
+    pub fn toggle_saved(&mut self, item: &SavedItem) -> Result<bool, String> {
+        let removed = self
+            .0
+            .execute("DELETE FROM saved_items WHERE link = ?1", [&item.link])
+            .map_err(text)?;
+        if removed > 0 {
+            return Ok(false);
+        }
+        self.0
+            .execute(
+                "INSERT INTO saved_items (link, title, summary, source, image, saved_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    item.link,
+                    item.title,
+                    item.summary,
+                    item.source,
+                    item.image,
+                    item.saved_at
+                ],
+            )
+            .map_err(text)?;
+        Ok(true)
+    }
+
+    /// The saved preview and when it was fetched.
+    pub fn preview(&self, link: &str) -> Result<Option<(Preview, i64)>, String> {
+        self.0
+            .query_row(
+                "SELECT image, description, fetched_at FROM previews WHERE link = ?1",
+                [link],
+                |row| {
+                    Ok((
+                        Preview {
+                            image: row.get(0)?,
+                            description: row.get(1)?,
+                        },
+                        row.get(2)?,
+                    ))
+                },
+            )
+            .optional()
+            .map_err(text)
+    }
+
+    pub fn save_preview(&mut self, link: &str, preview: &Preview, now: i64) -> Result<(), String> {
+        self.0
+            .execute(
+                "INSERT OR REPLACE INTO previews (link, image, description, fetched_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![link, preview.image, preview.description, now],
+            )
+            .map_err(text)?;
+        Ok(())
     }
 
     pub fn set_setting(&mut self, name: &str, value: &str) -> Result<(), String> {
@@ -150,18 +344,20 @@ impl Store {
         let mut query = self
             .0
             .prepare(
-                "SELECT title, link, summary, source, published FROM stories
+                "SELECT feed, title, link, summary, source, published, image FROM stories
                  ORDER BY published DESC, rowid",
             )
             .map_err(text)?;
         let rows = query
             .query_map([], |row| {
                 Ok(Story {
-                    title: row.get(0)?,
-                    link: row.get(1)?,
-                    summary: row.get(2)?,
-                    source: row.get(3)?,
-                    published: row.get(4)?,
+                    feed: row.get(0)?,
+                    title: row.get(1)?,
+                    link: row.get(2)?,
+                    summary: row.get(3)?,
+                    source: row.get(4)?,
+                    published: row.get(5)?,
+                    image: row.get(6)?,
                 })
             })
             .map_err(text)?;
@@ -170,6 +366,27 @@ impl Store {
         stories.retain(|s| seen.insert(s.link.clone()));
         Ok(stories)
     }
+}
+
+/// Adds the `image` column to older valid 6-column `stories` tables without touching broken schemas.
+fn migrate_stories_image(connection: &Connection) -> Result<(), String> {
+    let mut query = connection
+        .prepare("PRAGMA table_info(stories)")
+        .map_err(text)?;
+    let cols: HashSet<String> = query
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(text)?
+        .collect::<Result<HashSet<_>, _>>()
+        .map_err(text)?;
+    let has_base = ["feed", "link", "title", "summary", "source", "published"]
+        .iter()
+        .all(|c| cols.contains(*c));
+    if has_base && !cols.contains("image") {
+        connection
+            .execute("ALTER TABLE stories ADD COLUMN image TEXT", [])
+            .map_err(text)?;
+    }
+    Ok(())
 }
 
 /// Why the saved data could not be opened, if it could not.
@@ -192,13 +409,41 @@ mod tests {
         Store::new(Connection::open_in_memory().unwrap()).unwrap()
     }
 
+    #[test]
+    fn a_preview_is_kept_by_link_and_replaced_on_save() {
+        let mut store = store();
+        assert_eq!(store.preview("https://a.example/1").unwrap(), None);
+        let first = Preview {
+            image: Some("https://cdn.example.com/a.jpg".into()),
+            description: "About it".into(),
+        };
+        store
+            .save_preview("https://a.example/1", &first, 100)
+            .unwrap();
+        assert_eq!(
+            store.preview("https://a.example/1").unwrap(),
+            Some((first.clone(), 100))
+        );
+        let empty = Preview::default();
+        store
+            .save_preview("https://a.example/1", &empty, 200)
+            .unwrap();
+        assert_eq!(
+            store.preview("https://a.example/1").unwrap(),
+            Some((empty, 200))
+        );
+        assert_eq!(store.preview("https://a.example/2").unwrap(), None);
+    }
+
     fn story(link: &str, published: Option<i64>) -> Story {
         Story {
+            feed: "a".into(),
             title: format!("title {link}"),
             link: link.into(),
             summary: "summary".into(),
             source: "Example".into(),
             published,
+            image: None,
         }
     }
 
@@ -333,5 +578,76 @@ mod tests {
             .unwrap();
         assert_eq!(links(&Store::open(&path).unwrap()), ["x"]);
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn migrates_old_stories_table_without_image_column() {
+        let path = temp_path("migrate");
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE stories (
+                feed TEXT NOT NULL,
+                link TEXT NOT NULL,
+                title TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                source TEXT NOT NULL,
+                published INTEGER,
+                PRIMARY KEY (feed, link)
+            );
+            INSERT INTO stories VALUES ('bbc', 'https://bbc.example/1', 'Old', 'Sum', 'BBC', 10);",
+        )
+        .unwrap();
+        drop(conn);
+        let store = Store::open(&path).unwrap();
+        let rows = store.stories().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].feed, "bbc");
+        assert_eq!(rows[0].image, None);
+        drop(store);
+        std::fs::remove_dir_all(path.parent().unwrap()).unwrap();
+    }
+
+    #[test]
+    fn keeps_digest_history_newest_first() {
+        let mut store = store();
+        for created in 1..=16 {
+            store
+                .save_digest(&Digest {
+                    created,
+                    cards: Vec::new(),
+                })
+                .unwrap();
+        }
+        let history = store.digests().unwrap();
+        assert_eq!(history.len(), MAX_DIGEST_HISTORY);
+        assert_eq!(history[0].created, 16);
+        assert_eq!(history.last().unwrap().created, 3);
+    }
+
+    #[test]
+    fn tracks_read_links_and_saved_items() {
+        let mut store = store();
+        store.mark_read("https://a.example", 10).unwrap();
+        store.mark_read("https://b.example", 20).unwrap();
+        assert_eq!(
+            store.read_links().unwrap(),
+            ["https://b.example", "https://a.example"]
+        );
+
+        let item = SavedItem {
+            link: "https://a.example".into(),
+            title: "A".into(),
+            summary: "S".into(),
+            source: "BBC".into(),
+            image: Some("https://cdn.example/a.jpg".into()),
+            saved_at: 100,
+        };
+        assert!(store.toggle_saved(&item).unwrap());
+        assert_eq!(
+            store.saved_items().unwrap().as_slice(),
+            std::slice::from_ref(&item)
+        );
+        assert!(!store.toggle_saved(&item).unwrap());
+        assert!(store.saved_items().unwrap().is_empty());
     }
 }

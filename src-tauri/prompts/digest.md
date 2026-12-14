@@ -10,7 +10,7 @@ Pick the 10 most important events and write one entry for each.
 - Rank by how much the event matters. Coverage by several different publishers is a good sign. The order of the list means nothing.
 - Prefer news over deals, product tips, opinion and live blogs.
 - `title`: one plain headline in English.
-- `summary`: at most two sentences and 40 words in English, saying only what the listed items say. When they hold little more than a headline, write one sentence. Never fill gaps with background knowledge or guesses.
+- `summary`: 3 to 4 sentences, 55 to 85 words in English, so a reader understands the event without opening the article. First what happened: who, what, when, where. Then the key details the items give: numbers, names, amounts, dates, the reason or the effect. End with what is still open or who claims it when that is not confirmed. Use only what the listed items say. When they hold little more than a headline, write one or two sentences. Never fill gaps with background knowledge or guesses.
 - Say who claims something when it is not confirmed.
 - `status`: how settled the thing in your `title` is, going only by the listed items. Take the first that fits:
   - `unverified`: an allegation, anonymous sources, disputed, or only one side of a conflict says so.
