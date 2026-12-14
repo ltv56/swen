@@ -1,7 +1,7 @@
 //! One LLM call turns the recent stories into the daily digest.
 
 use std::collections::HashSet;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -184,16 +184,25 @@ pub async fn fill_digest_images(
     Ok(Some(digest))
 }
 
+static WRITING: OnceLock<tauri::async_runtime::Mutex<()>> = OnceLock::new();
+
 /// Sends the recent saved stories to DeepSeek and saves the result.
+/// Returns `Ok(None)` when every recent story was already covered in the last digests.
 #[tauri::command]
-pub async fn make_digest(store: State<'_, Mutex<Store>>) -> Result<Digest, Failure> {
+pub async fn make_digest(store: State<'_, Mutex<Store>>) -> Result<Option<Digest>, Failure> {
+    let _writing = WRITING
+        .get_or_init(|| tauri::async_runtime::Mutex::new(()))
+        .lock()
+        .await;
     let (stories, seen) = {
         let guard = lock(&store)?;
         (guard.stories()?, recent_digest_links(&guard.digests()?))
     };
     // the store must not stay locked while we wait for the answer
-    let result = write(stories, &seen, &key::read()?).await;
-    keep(&mut *lock(&store)?, result)
+    let Some(digest) = write(stories, &seen, &key::read()?).await? else {
+        return Ok(None);
+    };
+    Ok(Some(keep(&mut *lock(&store)?, Ok(digest))?))
 }
 
 fn keep(store: &mut Store, result: Result<Digest, Failure>) -> Result<Digest, Failure> {
@@ -202,17 +211,24 @@ fn keep(store: &mut Store, result: Result<Digest, Failure>) -> Result<Digest, Fa
     Ok(digest)
 }
 
-async fn write(stories: Vec<Story>, seen: &HashSet<String>, key: &str) -> Result<Digest, Failure> {
+async fn write(
+    stories: Vec<Story>,
+    seen: &HashSet<String>,
+    key: &str,
+) -> Result<Option<Digest>, Failure> {
     let now = unix_now()?;
     let stories = select_stories(stories, seen, now)?;
+    if stories.is_empty() {
+        return Ok(None);
+    }
     let body = ask(&request(&stories), key).await?;
     let mut cards = cards(&content(&body)?, &stories)?;
     enrich_images(&mut cards).await;
-    Ok(Digest {
+    Ok(Some(Digest {
         // when it was finished: the request may run past midnight
         created: unix_now()?,
         cards,
-    })
+    }))
 }
 
 async fn enrich_images(cards: &mut [Card]) -> bool {
@@ -353,9 +369,6 @@ fn select_stories(
         return Err("no stories from the last 36 hours".into());
     }
     stories.retain(|s| !seen.contains(&s.link));
-    if stories.is_empty() {
-        return Err("no new stories since the last digest".into());
-    }
     Ok(stories)
 }
 
@@ -592,8 +605,13 @@ mod tests {
         assert_eq!(kept, ["c", "d"]);
 
         let all_seen = vec![story("a", "BBC", Some(now))];
-        let err = select_stories(all_seen, &seen, now).unwrap_err();
-        assert!(err.contains("no new stories"), "unexpected error: {err}");
+        assert!(select_stories(all_seen, &seen, now).unwrap().is_empty());
+
+        let only_old = vec![story("x", "BBC", Some(now - MAX_AGE_SECS - 1))];
+        assert_eq!(
+            select_stories(only_old, &seen, now).unwrap_err(),
+            "no stories from the last 36 hours"
+        );
     }
 
     #[test]

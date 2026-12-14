@@ -874,13 +874,17 @@ async function writeDigest() {
     showStatus("Writing today's digest… this can take a few minutes.");
     // from here on, true means the request below uses an old key
     keySaved = false;
-    await invoke('make_digest');
+    const created = await invoke('make_digest');
+    keyRejected = false;
+    if (!created) {
+      showStatus(feedNote || "Today's digest is already up to date.");
+      return;
+    }
     digests = await invoke('saved_digests');
     digestIdx = 0;
     deckIdx = 0;
     saveDeckIndex();
     renderToday();
-    keyRejected = false;
     showStatus(feedNote);
   } catch (error) {
     const latest = latestDigest();
