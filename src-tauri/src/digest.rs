@@ -24,14 +24,14 @@ const MAX_CARDS: usize = 10;
 const OG_TIMEOUT: Duration = Duration::from_secs(3);
 const MAX_OG_BYTES: usize = 96 * 1024;
 
-#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 pub struct Digest {
     /// Unix seconds
     pub created: i64,
     pub cards: Vec<Card>,
 }
 
-#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 pub struct Card {
     pub title: String,
     pub summary: String,
@@ -52,7 +52,7 @@ pub enum Status {
     Unverified,
 }
 
-#[derive(Serialize, Deserialize, Debug, PartialEq)]
+#[derive(Serialize, Deserialize, Debug, PartialEq, Clone)]
 pub struct Source {
     pub name: String,
     pub link: String,
@@ -114,6 +114,7 @@ pub async fn fill_digest_images(
         (digest, map)
     };
 
+    let original = digest.clone();
     let mut changed = false;
     for card in &mut digest.cards {
         if let Some(existing) = &card.image {
@@ -176,8 +177,8 @@ pub async fn fill_digest_images(
         }
     }
 
-    if changed {
-        lock(&store)?.save_digest(&digest)?;
+    if changed && !lock(&store)?.update_digest_if_unchanged(&original, &digest)? {
+        return Ok(None);
     }
     Ok(Some(digest))
 }
