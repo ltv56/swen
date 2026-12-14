@@ -160,8 +160,17 @@ impl Store {
     pub fn save_digest(&mut self, digest: &Digest) -> Result<(), String> {
         let json = serde_json::to_string(digest).map_err(|e| e.to_string())?;
         let tx = self.0.transaction().map_err(text)?;
-        tx.execute("INSERT OR REPLACE INTO digest VALUES (1, ?1)", [&json])
-            .map_err(text)?;
+        let current_created = tx
+            .query_row("SELECT json FROM digest", [], |row| row.get::<_, String>(0))
+            .optional()
+            .map_err(text)?
+            .and_then(|s| serde_json::from_str::<Digest>(&s).ok())
+            .map(|d| d.created);
+        // a slow backfill for an earlier digest must not replace a newer one
+        if current_created.is_none_or(|c| digest.created >= c) {
+            tx.execute("INSERT OR REPLACE INTO digest VALUES (1, ?1)", [&json])
+                .map_err(text)?;
+        }
         tx.execute(
             "INSERT OR REPLACE INTO digest_history (created, json) VALUES (?1, ?2)",
             params![digest.created, &json],
@@ -505,6 +514,37 @@ mod tests {
             store.save_digest(&digest).unwrap();
         }
         assert_eq!(store.digest().unwrap().unwrap().created, 2);
+    }
+
+    #[test]
+    fn an_older_digest_does_not_replace_a_newer_one() {
+        let mut store = store();
+        let newer = Digest {
+            created: 200,
+            cards: Vec::new(),
+        };
+        let older = Digest {
+            created: 100,
+            cards: Vec::new(),
+        };
+        store.save_digest(&newer).unwrap();
+        store.save_digest(&older).unwrap();
+        assert_eq!(store.digest().unwrap().unwrap().created, 200);
+
+        let updated_newer = Digest {
+            created: 200,
+            cards: vec![crate::digest::Card {
+                title: "T".into(),
+                summary: "S".into(),
+                sources: Vec::new(),
+                status: None,
+                image: Some("https://cdn.example/a.jpg".into()),
+            }],
+        };
+        store.save_digest(&updated_newer).unwrap();
+        let saved = store.digest().unwrap().unwrap();
+        assert_eq!(saved.created, 200);
+        assert_eq!(saved.cards.len(), 1);
     }
 
     #[test]
