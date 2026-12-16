@@ -31,7 +31,7 @@ cargo test writes_a_real_digest -- --ignored --nocapture
 ## By hand
 
 1. `cargo tauri dev`: stories appear and the Refresh button is enabled again when the update ends.
-2. Click a source name: the article opens in Reader View inside the app (with options to open in the in-app browser or your default browser).
+2. Click a source name: the article opens in Reader View inside the app (with "Open in browser ↗" in the header, and an in-app browser fallback if the page cannot be extracted).
 3. Close the app, go offline and start it: the saved stories show, with a "Could not update" note.
 4. Without a saved key, Today shows a warning and the gear has a dot. Save a key in Settings: both go away, also after a restart. Saving an empty box shows an error.
 
